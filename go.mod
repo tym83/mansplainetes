@@ -1,6 +1,6 @@
 module github.com/tym83/mansplainetes
 
-go 1.26.0
+go 1.26.11
 
 require golang.org/x/term v0.47.0
 
