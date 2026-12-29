@@ -1,0 +1,264 @@
+/*
+Copyright 2026 The Mansplainetes Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package main
+
+import (
+	"math/rand"
+	"os"
+	"strings"
+
+	"golang.org/x/term"
+)
+
+const bingoUsage = `Usage: mansplainctl bingo [--new]
+
+Your bingo card of his habits. A square closes when he has done that to you,
+in a command of yours, while he was talking.
+
+  --new  throw this card away and deal another one
+`
+
+// cardSize is the side of the card; its middle square is his introduction.
+const cardSize = 5
+
+// habit is one square: what it says and the words that give him away. The
+// words are looked for in what he has just said, so a square cannot close
+// unless he said it.
+type habit struct {
+	id, label string
+	said      []string
+}
+
+// introduced is the middle square. It is closed by his introduction, which
+// he makes once, so it survives a new card.
+var introduced = habit{"introduced", "Introduced himself. Nobody asked", nil}
+
+var habits = []habit{
+	{"well-actually", "\"Well, actually,\"", []string{"Well, actually,"}},
+	{"not-to-mansplain", "\"Not to mansplain, but\"", []string{"Not to mansplain, but"}},
+	{"senior-engineer", "\"As a senior engineer,\"", []string{"As a senior engineer,"}},
+	{"interrupted", "Interrupted you", interruptions},
+	{"pronunciation", "Corrected how you say Kubernetes", pronunciations[:2]},
+	{"you-are-welcome", "\"You're welcome.\"", []string{"You're welcome."}},
+	{"told-you", "\"Told you.\"", []string{"Told you."}},
+	{"took-credit", "Took credit for your command", credits},
+	{"stole-idea", "Your idea became his idea", []string{stolenIdea}},
+	{"calm-down", "Told you to calm down", blames[:1]},
+	{"blamed-mood", "Blamed your mood", blames},
+	{"pms-detector", "Ran the PMS detector", []string{"Running PMS detector"}},
+	{"wrote-rbac", "Wrote the RBAC from memory", []string{"I wrote the RBAC"}},
+	{"wrong-name", "Gave you the wrong name", []string{"I told you the wrong name"}},
+	{"his-laptop", "Pointed you at his laptop", []string{"at my laptop"}},
+	{"no-idea-what", "Explained a verb he didn't know", []string{"and I'll explain it anyway"}},
+	{"just-friendly", "\"Just being friendly\"", []string{reportHint}},
+	{"double-text", "Texted twice, no reply", followUps},
+	{"delete-tip", "A tip on how to delete", []string{"When I delete things"}},
+	{"invented-rollout", "Invented rollouts", []string{"I pretty much invented"}},
+	{"reviewed", "Reviewed your YAML", append([]string{tasteIntro}, reviewIntro...)},
+	{"taste", "Found fault with nothing wrong", []string{tasteOutro}},
+	{"bragged", "Put your work in his review", []string{"MY YEAR, by me."}},
+	{"mentored", "Explained your object to you", []string{mentorOwnLine}},
+}
+
+// card is what is kept of the game: the seed that deals the squares and the
+// day each habit was first seen. No command and no name is in it.
+type card struct {
+	Seed int64             `json:"seed"`
+	Done map[string]string `json:"done"`
+}
+
+// layout deals the squares, row by row.
+func (c card) layout() []habit {
+	r := rand.New(rand.NewSource(c.Seed))
+	out := append([]habit(nil), habits...)
+	r.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	middle := len(out) / 2
+	return append(out[:middle:middle], append([]habit{introduced}, out[middle:]...)...)
+}
+
+// lines are the names of the completed rows, columns and diagonals.
+func (c card) lines() []string {
+	squares := c.layout()
+	names := []string{"first", "second", "third", "fourth", "fifth"}
+	full := func(at func(i int) int) bool {
+		for i := 0; i < cardSize; i++ {
+			if c.Done[squares[at(i)].id] == "" {
+				return false
+			}
+		}
+		return true
+	}
+	var out []string
+	for n := 0; n < cardSize; n++ {
+		if full(func(i int) int { return n*cardSize + i }) {
+			out = append(out, "the "+names[n]+" row")
+		}
+	}
+	for n := 0; n < cardSize; n++ {
+		if full(func(i int) int { return i*cardSize + n }) {
+			out = append(out, "the "+names[n]+" column")
+		}
+	}
+	if full(func(i int) int { return i * (cardSize + 1) }) || full(func(i int) int { return (i + 1) * (cardSize - 1) }) {
+		out = append(out, "a diagonal")
+	}
+	return out
+}
+
+// deal fills in a card nobody has used yet.
+func (e *Expert) deal(c *card) {
+	if c.Done == nil {
+		c.Done = map[string]string{}
+		c.Seed = e.Rand.Int63()
+	}
+	if c.Done[introduced.id] == "" && e.Introduced() {
+		c.Done[introduced.id] = e.today()
+	}
+}
+
+// Mark closes the squares for what he has just said and reports whether
+// that completed a line.
+func (e *Expert) Mark(said []string) bool {
+	text := strings.Join(said, "\n")
+	var seen []string
+	for _, h := range habits {
+		for _, words := range h.said {
+			if strings.Contains(text, words) {
+				seen = append(seen, h.id)
+				break
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return false
+	}
+	bingo := false
+	_ = updateState(e.Card, func(c *card) bool {
+		e.deal(c)
+		before, changed := len(c.lines()), false
+		for _, id := range seen {
+			if c.Done[id] == "" {
+				c.Done[id], changed = e.today(), true
+			}
+		}
+		bingo = len(c.lines()) > before
+		return changed
+	})
+	return bingo
+}
+
+// Introduced reports whether he has ever introduced himself.
+func (e *Expert) Introduced() bool {
+	_, err := os.Stat(e.Seen)
+	return e.Seen != "" && err == nil
+}
+
+// bingo shows the card.
+func (s *session) bingo(args []string) int {
+	var fresh bool
+	fs := newFlags("bingo")
+	fs.BoolVar(&fresh, "new", false, "")
+	if code, done := s.parse(fs, args, bingoUsage); done {
+		return code
+	}
+	s.introduce()
+	s.farewell()
+	if fresh && s.expert.Fired() {
+		return s.fail("bingo: there is nobody left to fill a new card")
+	}
+	if fresh {
+		if err := updateState(s.expert.Card, func(c *card) bool {
+			*c = card{}
+			s.expert.deal(c)
+			return true
+		}); err != nil {
+			return s.fail("bingo: %v", err)
+		}
+	}
+	c := readState[card](s.expert.Card)
+	s.expert.deal(&c)
+	s.say([]string{bingoRemark})
+	s.print("%s", c.render(term.IsTerminal(int(os.Stdout.Fd()))))
+	lines := c.lines()
+	closed := 0
+	for _, h := range c.layout() {
+		if c.Done[h.id] != "" {
+			closed++
+		}
+	}
+	s.print("%d of %d squares closed.\n", closed, cardSize*cardSize)
+	if len(lines) > 0 {
+		s.print("BINGO: %s.\n", strings.Join(lines, ", "))
+		if !s.expert.Fired() {
+			s.print("That is enough for a complaint: mansplainctl report\n")
+		}
+	}
+	return 0
+}
+
+const squareWidth = 14
+
+// render draws the card. A closed square has an X in its corner, so the
+// card reads the same without colors.
+func (c card) render(color bool) string {
+	const rows = 4
+	rule := strings.Repeat("+"+strings.Repeat("-", squareWidth), cardSize) + "+\n"
+	squares := c.layout()
+	var b strings.Builder
+	b.WriteString(rule)
+	for r := 0; r < cardSize; r++ {
+		row := squares[r*cardSize : (r+1)*cardSize]
+		for l := 0; l < rows; l++ {
+			for _, h := range row {
+				text, done := "", c.Done[h.id] != ""
+				if l == 0 {
+					if text = "[ ]"; done {
+						text = "[X]"
+					}
+				} else if words := wrap(h.label, squareWidth-2); l-1 < len(words) {
+					text = words[l-1]
+				}
+				cell := " " + text + strings.Repeat(" ", squareWidth-1-len(text))
+				if color && done {
+					cell = "\033[7m" + cell + "\033[0m"
+				}
+				b.WriteString("|" + cell)
+			}
+			b.WriteString("|\n")
+		}
+		b.WriteString(rule)
+	}
+	return b.String()
+}
+
+// wrap breaks text into lines of at most width characters.
+func wrap(text string, width int) []string {
+	var out []string
+	line := ""
+	for _, w := range strings.Fields(text) {
+		switch {
+		case line == "":
+			line = w
+		case len(line)+1+len(w) <= width:
+			line += " " + w
+		default:
+			out = append(out, line)
+			line = w
+		}
+	}
+	return append(out, line)
+}

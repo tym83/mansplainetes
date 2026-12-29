@@ -53,6 +53,76 @@ const (
 	waitDelay = time.Second
 )
 
+// ownCommands are what he answers himself instead of passing it to kubectl.
+var ownCommands = map[string]func(*session, []string) int{
+	"report": (*session).report,
+	"review": (*session).review,
+	"brag":   (*session).brag,
+	"mentor": (*session).mentor,
+	"bingo":  (*session).bingo,
+}
+
+// session is one run of mansplainctl.
+type session struct {
+	expert    *Expert
+	kubectl   string // path of the real kubectl
+	depth     int    // how deeply he is nested inside himself
+	name      string // how he was called: mansplainctl or kubectl mansplain
+	listening bool   // a person is at the terminal
+	talk      bool   // and he still works here
+}
+
+// say is him talking: on stderr, and only when somebody is there to hear
+// it. What he has said is what the bingo card goes by.
+func (s *session) say(lines []string) {
+	if !s.talk {
+		return
+	}
+	for _, l := range lines {
+		fmt.Fprintf(os.Stderr, "\033[3;36m%s\033[0m\n", asInvoked(l, s.name))
+	}
+	if s.expert.Mark(lines) {
+		fmt.Fprintf(os.Stderr, "\033[2m%s\033[0m\n", asInvoked(bingoHint, s.name))
+	}
+}
+
+// introduce is said before the first thing he ever says.
+func (s *session) introduce() {
+	if s.talk && s.expert.FirstRun() {
+		s.say(banner)
+	}
+}
+
+// farewell tells a person whose command he used to answer that only the
+// facts are left.
+func (s *session) farewell() {
+	if s.listening && s.expert.Fired() {
+		fmt.Fprintf(os.Stderr, "\033[2m%s\033[0m\n", gone)
+	}
+}
+
+// print writes facts to stdout, where he never talks.
+func (s *session) print(format string, a ...any) {
+	fmt.Print(asInvoked(fmt.Sprintf(format, a...), s.name))
+}
+
+// fail reports why a command of his did not work, in plain words.
+func (s *session) fail(format string, a ...any) int {
+	fmt.Fprintln(os.Stderr, asInvoked("mansplainctl "+fmt.Sprintf(format, a...), s.name))
+	return 1
+}
+
+// report files a complaint, with or without saying what happened:
+// mansplainctl report [what he did].
+func (s *session) report(args []string) int {
+	msg, ok := s.expert.Report(strings.Join(args, " "))
+	fmt.Println(msg)
+	if !ok {
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
@@ -70,25 +140,18 @@ func run(args []string) int {
 	}
 	off := os.Getenv("MANSPLAIN") == "off"
 	expert := newExpert()
-	// The user can file a complaint whenever they have had enough, with or
-	// without saying what happened: mansplainctl report [what he did].
-	// With MANSPLAIN=off, "report" goes to kubectl like everything else.
-	if !off && len(args) >= 1 && args[0] == "report" {
-		msg, ok := expert.Report(strings.Join(args[1:], " "))
-		fmt.Println(msg)
-		if !ok {
-			return 1
-		}
-		return 0
-	}
 	// Nested calls come from scripts and plugins, not from the person.
-	talk := !off && depth == 0 && shouldTalk() && !expert.Fired()
-	name := commandName(os.Args[0])
-	say := func(lines []string) {
-		for _, l := range lines {
-			fmt.Fprintf(os.Stderr, "\033[3;36m%s\033[0m\n", asInvoked(l, name))
+	listening := !off && depth == 0 && shouldTalk()
+	s := &session{expert: expert, kubectl: kubectl, depth: depth, name: commandName(os.Args[0]),
+		listening: listening, talk: listening && !expert.Fired()}
+	// His own commands are his only as the first word, and with
+	// MANSPLAIN=off they go to kubectl like everything else.
+	if !off && len(args) >= 1 {
+		if command, ok := ownCommands[args[0]]; ok {
+			return command(s, args[1:])
 		}
 	}
+	talk, say := s.talk, s.say
 
 	if talk {
 		if expert.FirstRun() {
@@ -111,6 +174,7 @@ func run(args []string) int {
 	switch {
 	case err == nil || errors.Is(err, exec.ErrWaitDelay):
 		if talk {
+			expert.Count(args, true)
 			say(expert.AfterSuccess(args))
 		}
 		return 0
@@ -119,6 +183,7 @@ func run(args []string) int {
 			return 128 + int(ws.Signal())
 		}
 		if talk {
+			expert.Count(args, false)
 			say(expert.AfterFailure(tail.String()))
 		}
 		return exit.ExitCode()
@@ -230,6 +295,8 @@ func newExpert() *Expert {
 		e.History = filepath.Join(dir, "mansplainetes", "ideas")
 		e.Reports = filepath.Join(dir, "mansplainetes", "hr-reports")
 		e.Seen = filepath.Join(dir, "mansplainetes", "introduced")
+		e.Counters = filepath.Join(dir, "mansplainetes", "counters")
+		e.Card = filepath.Join(dir, "mansplainetes", "bingo")
 	}
 	return e
 }

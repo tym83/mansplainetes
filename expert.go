@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tym83/mansplainetes/persona"
 )
@@ -147,7 +148,21 @@ type Expert struct {
 	Reports string // file of HR reports filed against him
 	Seen    string // file that exists once he has introduced himself
 
+	Counters string // how many commands worked and failed, by day and verb
+	Card     string // the bingo card: which of his habits he has shown
+	Now      func() time.Time
+
 	NoAdvances bool // MANSPLAIN_ADVANCES=off: he explains, but never "just to be friendly"
+}
+
+// today is the current day where the user is.
+func (e *Expert) today() string { return e.now().Format(time.DateOnly) }
+
+func (e *Expert) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
 }
 
 // FirstRun reports whether this is the first time he talks to this user,
@@ -183,7 +198,7 @@ func (e *Expert) Fired() bool {
 func (e *Expert) Report(complaint string) (string, bool) {
 	n := e.Reported()
 	if n >= len(consequences) {
-		return "He doesn't work here anymore.", true
+		return gone, true
 	}
 	if err := e.file(complaint); err != nil {
 		return "HR could not file your report: " + err.Error() + ". Nothing happened to him. " +
@@ -405,17 +420,5 @@ func (e *Expert) remember(key string) {
 	if len(ideas) > maxIdeas {
 		ideas = ideas[len(ideas)-maxIdeas:]
 	}
-	dir := filepath.Dir(e.History)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
-	}
-	f, err := os.CreateTemp(dir, ".ideas-*")
-	if err != nil {
-		return
-	}
-	_, werr := f.WriteString(strings.Join(ideas, "\n") + "\n")
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(f.Name(), e.History) != nil {
-		_ = os.Remove(f.Name()) // best effort: only our own temp file
-	}
+	_ = writeFile(e.History, []byte(strings.Join(ideas, "\n")+"\n"))
 }

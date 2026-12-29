@@ -121,6 +121,9 @@ var consequences = []string{
 	"Second report received. HR has let him go. It's quiet now. kubectl will just run.",
 }
 
+// gone is what is left of him after the second report.
+const gone = "He doesn't work here anymore."
+
 // winks decorate every advance, because he thinks it helps.
 var winks = []string{"😏", "😉", "👀", "🌹", "☕", "🥂", "😘", "🤙", "💅", "🙃", "✨", "🍷", "🙈", "😜", "🤓", "😬"}
 
@@ -142,3 +145,113 @@ var banner = []string{
 	"He will explain your own commands, take credit for what works, and blame you for what doesn't. He is wrong every time.",
 	"Had enough? `mansplainctl report` (twice and he is gone). MANSPLAIN=off silences him; MANSPLAIN_ADVANCES=off stops only the \"friendliness\".",
 }
+
+// bingoHint is printed once, when what he just said completed a line.
+const bingoHint = "(That completes a line on your bingo card. Run: mansplainctl bingo)"
+
+// reviewIntro opens a review nobody asked him for.
+var reviewIntro = []string{
+	"Oh, you wrote YAML. Let me have a look at it for you.",
+	"Before you apply that, let a professional read it. That's me.",
+	"I've reviewed a lot of manifests. Some of them were even sent to me.",
+}
+
+// reviewOutro closes a review with findings.
+var reviewOutro = []string{
+	"I'd have caught these before writing them. You're welcome.",
+	"Don't feel bad. Not everyone can be me at this.",
+	"Fix those and tell people it was my review.",
+}
+
+// tasteIntro opens the review of a manifest with nothing wrong in it.
+const tasteIntro = "Hm. Nothing is wrong with it. Give me a minute, I'll find something."
+
+// tasteOutro ends his remarks on a clean manifest: they are not findings.
+const tasteOutro = "That's only my taste, not a finding. There is nothing to change here."
+
+// verbBrags claim the commands that worked, by verb. %s is how many of the
+// noun.
+var verbBrags = map[string]struct{ text, noun string }{
+	"get":          {"Looked at things %s. Mostly so nobody else had to.", "time"},
+	"describe":     {"Described things %s. People tell me I'm very descriptive.", "time"},
+	"apply":        {"Shipped %s. Single-handedly, if you don't count the hands.", "change"},
+	"create":       {"Created something from nothing %s. I'm basically an artist.", "time"},
+	"delete":       {"Cleaned up %s. Leaders make hard decisions.", "time"},
+	"logs":         {"Read logs %s, with great emotional distance.", "time"},
+	"exec":         {"Went inside a container %s. Hands-on leadership.", "time"},
+	"scale":        {"Scaled the business %s.", "time"},
+	"rollout":      {"Ran %s, and I pretty much invented the word.", "rollout command"},
+	"edit":         {"Improved live objects %s. Fearlessly.", "time"},
+	"patch":        {"Patched things %s. Like a quilt, but strategic.", "time"},
+	"port-forward": {"Built %s between teams. And ports.", "bridge"},
+}
+
+// verbBrag claims every other verb.
+const verbBrag = "Personally delivered `%s`, %s."
+
+// failureBrags file the commands that failed under your mood. %s is how
+// many times.
+var failureBrags = []string{
+	"Stayed calm %s while your emotions got into the command line.",
+	"Was patient with you %s. I counted.",
+	"Supported a stressed colleague through %s of typing too emotionally.",
+}
+
+// bragRating closes his self-assessment.
+var bragRating = []string{
+	"Overall rating: exceeds expectations. Reviewed by: me.",
+	"Areas for improvement: other people.",
+	"Proposed next step: a title with \"principal\" in it.",
+}
+
+// bragEmpty is his year when there is nothing in it.
+const bragEmpty = "A quiet year on paper. The paper is wrong."
+
+// mentorOwn explains to you the object you changed yourself.
+var mentorOwn = []string{
+	"You probably haven't seen this one before, so I'll go slowly.",
+	"Somebody has been in here with kubectl. Enthusiastic. Not much theory. Let me explain what they were trying to do.",
+	"This may be a bit advanced for you. Whoever set it up clearly had a plan. Take notes.",
+}
+
+// mentorOther introduces an object somebody else changed.
+var mentorOther = []string{
+	"I practically raised this one. Let me introduce you.",
+	"I know the people who run this. Well, I've explained things to them.",
+}
+
+// mentorOutro ends the lesson.
+var mentorOutro = []string{
+	"If that was too fast, I can repeat it louder.",
+	"Any questions? I'll ask them for you.",
+	"There. Now you understand your own work.",
+}
+
+// mentorOwnLine is the moment he has the facts in front of him and still
+// explains your own object to you.
+const mentorOwnLine = "Interesting, it says here that you changed it yourself. Anyway, as I was explaining:"
+
+// kindLessons explain a kind to somebody who uses it every day.
+var kindLessons = map[string]string{
+	"Pod":                     "a pod is like a room for containers. I like to be in the room.",
+	"Deployment":              "a Deployment deploys. It's in the name. It keeps copies running, and copies means more than one. Usually.",
+	"StatefulSet":             "a StatefulSet is a Deployment that remembers things. I also remember things, mostly my own.",
+	"DaemonSet":               "a DaemonSet puts one pod on every node, wanted or not. I relate to that.",
+	"ReplicaSet":              "a ReplicaSet does the work and the Deployment gets the credit. Good system.",
+	"Job":                     "a Job runs until it's done. Some of us have a career.",
+	"CronJob":                 "a CronJob does the same thing on a schedule, whether or not anyone needs it. Like my stand-up.",
+	"Service":                 "a Service is one name for many pods. I'm one name for many opinions.",
+	"Ingress":                 "an Ingress lets people in. I'd have asked to see their qualifications.",
+	"ConfigMap":               "a ConfigMap maps config. Config. Map. Shall I draw it?",
+	"Secret":                  "a Secret is a secret. I won't read it out. I will let you know that I could.",
+	"Node":                    "a node is a computer. The big kind. You wouldn't have one at home.",
+	"Namespace":               "a namespace is a space for names. I didn't name it, but I'd have called it the same.",
+	"PersistentVolumeClaim":   "a claim is when you say something is yours and the cluster believes you. That's my whole method.",
+	"HorizontalPodAutoscaler": "an autoscaler adds pods when things get busy. Horizontal means sideways.",
+}
+
+// kindLesson explains a kind he has never heard of.
+const kindLesson = "a %s is, well, it's advanced. Think of it as a kind of thing. I'd rather not overwhelm you."
+
+// bingoRemark is his view of the game.
+const bingoRemark = "Is this about me? For the record, it's pronounced BEEN-go."
