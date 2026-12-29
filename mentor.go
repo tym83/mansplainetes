@@ -444,6 +444,12 @@ func (l *lesson) purpose() []string {
 				out = append(out, fmt.Sprintf("sends %s%s to service/%s", host, audit.Str(p, "path"), audit.Str(p, "backend", "service", "name")))
 			}
 		}
+	case "PodDisruptionBudget":
+		for _, f := range []string{"minAvailable", "maxUnavailable"} {
+			if v := audit.Dig(l.obj, "spec", f); v != nil {
+				out = append(out, fmt.Sprintf("limits evictions of pods with %s to %s %v", selectorQuery(audit.Dig(l.obj, "spec", "selector")), f, v))
+			}
+		}
 	case "ConfigMap", "Secret":
 		data, _ := l.obj["data"].(map[string]any)
 		binary, _ := l.obj["binaryData"].(map[string]any)
@@ -532,7 +538,7 @@ func (l *lesson) status() []string {
 		if node := audit.Str(l.obj, "spec", "nodeName"); node != "" {
 			line += " on " + node
 		} else {
-			line += ", not on any node yet"
+			line += ", not on any node"
 		}
 		out = append(out, line)
 	case "Service":
@@ -545,6 +551,9 @@ func (l *lesson) status() []string {
 		out = append(out, fmt.Sprintf("%s, %d wanted", count(int(num("status", "currentReplicas")), "replica"), num("status", "desiredReplicas")))
 	case "PersistentVolumeClaim", "PersistentVolume", "Namespace":
 		out = append(out, audit.Str(l.obj, "status", "phase"))
+	case "PodDisruptionBudget":
+		out = append(out, fmt.Sprintf("%d of %d pods healthy, %s allowed now", num("status", "currentHealthy"),
+			num("status", "expectedPods"), count(int(num("status", "disruptionsAllowed")), "eviction")))
 	case "Node":
 		line := "kubelet " + audit.Str(l.obj, "status", "nodeInfo", "kubeletVersion")
 		if is("spec", "unschedulable") {
@@ -557,8 +566,10 @@ func (l *lesson) status() []string {
 	}
 	out = append(out, badConditions(l.obj)...)
 	out = append(out, podTroubles(l.pods)...)
-	if len(out) == 0 {
+	if len(out) == 0 && l.obj["status"] == nil {
 		return []string{"it reports no status"}
+	} else if len(out) == 0 {
+		return []string{"its status shows no problem he recognizes"}
 	}
 	return out
 }

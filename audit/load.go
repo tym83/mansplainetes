@@ -170,7 +170,7 @@ func (s *Set) add(file string, b []byte, err error) {
 			return
 		}
 		if err != nil {
-			msg := strings.TrimPrefix(err.Error(), "yaml: ")
+			msg := oneLine(err)
 			if strings.Contains(string(b), "{{") {
 				msg += ` (this looks like a Helm template; render it first: helm template . | mansplainctl review -f -)`
 			}
@@ -191,7 +191,7 @@ func (s *Set) addNode(file string, n *yaml.Node) {
 	}
 	body, err := decode(n)
 	if err != nil {
-		s.Errors = append(s.Errors, Problem{File: file, Line: n.Line, Message: strings.TrimPrefix(err.Error(), "yaml: ")})
+		s.Errors = append(s.Errors, Problem{File: file, Line: n.Line, Message: oneLine(err)})
 		return
 	}
 	o := &Object{File: file, Body: body, node: n,
@@ -214,6 +214,11 @@ func (s *Set) addNode(file string, n *yaml.Node) {
 	default:
 		s.Objects = append(s.Objects, o)
 	}
+}
+
+// oneLine flattens the errors of the YAML library, which can span lines.
+func oneLine(err error) string {
+	return strings.Join(strings.Fields(strings.TrimPrefix(err.Error(), "yaml: ")), " ")
 }
 
 func commented(n *yaml.Node) bool {

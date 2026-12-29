@@ -146,7 +146,7 @@ var banner = []string{
 	"Had enough? `mansplainctl report` (twice and he is gone). MANSPLAIN=off silences him; MANSPLAIN_ADVANCES=off stops only the \"friendliness\".",
 }
 
-// bingoHint is printed once, when what he just said completed a line.
+// bingoHint is printed once, when what he just said completed the first line.
 const bingoHint = "(That completes a line on your bingo card. Run: mansplainctl bingo)"
 
 // reviewIntro opens a review nobody asked him for.
@@ -194,7 +194,7 @@ const verbBrag = "Personally delivered `%s`, %s."
 var failureBrags = []string{
 	"Stayed calm %s while your emotions got into the command line.",
 	"Was patient with you %s. I counted.",
-	"Supported a stressed colleague through %s of typing too emotionally.",
+	"Supported a stressed colleague who typed too emotionally %s.",
 }
 
 // bragRating closes his self-assessment.

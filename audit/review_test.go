@@ -233,6 +233,14 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// Two documents without a separator between them are one broken document.
+func TestMissingSeparator(t *testing.T) {
+	s := Load([]string{"-"}, false, strings.NewReader("apiVersion: v1\nkind: ConfigMap\napiVersion: v1\nkind: Service\n"))
+	if len(s.Errors) != 1 || !strings.Contains(s.Errors[0].Message, `"kind" already defined`) || strings.Contains(s.Errors[0].Message, "\n") {
+		t.Errorf("errors: %+v", s.Errors)
+	}
+}
+
 func TestAnchorsAndMergeKeys(t *testing.T) {
 	got := rules(t, `
 apiVersion: v1

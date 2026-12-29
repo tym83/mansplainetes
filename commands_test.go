@@ -364,6 +364,35 @@ func TestBingoClosesOnlyWhatHeSaid(t *testing.T) {
 	}
 }
 
+func TestMentorOnOtherKinds(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ obj, want string }{
+		{`{"kind":"PodDisruptionBudget","spec":{"maxUnavailable":1,"selector":{"matchLabels":{"app":"web"}}},"status":{"currentHealthy":3,"expectedPods":3,"disruptionsAllowed":1}}`,
+			"3 of 3 pods healthy, 1 eviction allowed now"},
+		{`{"kind":"CronJob","spec":{"schedule":"0 3 * * *","suspend":true},"status":{"lastScheduleTime":"2026-12-29T03:00:00Z"}}`, "0 jobs running, last started 9 hours ago, suspended"},
+		{`{"kind":"HorizontalPodAutoscaler","spec":{"maxReplicas":5,"scaleTargetRef":{"kind":"Deployment","name":"web"}},"status":{"currentReplicas":1,"desiredReplicas":3}}`, "between 1 and 5 replicas"},
+		{`{"kind":"Node","status":{"nodeInfo":{"kubeletVersion":"v1.38.0"},"conditions":[{"type":"Ready","status":"Unknown","reason":"NodeStatusUnknown"},{"type":"DiskPressure","status":"False"}]}}`, "Ready is Unknown (NodeStatusUnknown)"},
+		{`{"kind":"Widget","status":{"mood":"fine"}}`, "no problem he recognizes"},
+		{`{"kind":"Pod","status":{"phase":"Succeeded","conditions":[{"type":"Ready","status":"False","reason":"PodCompleted"}]}}`, "Succeeded, not on any node"},
+		{`{"kind":"ReplicaSet","metadata":{"ownerReferences":[{"controller":true,"apiVersion":"apps/v1","kind":"Deployment","name":"web"}]}}`, "owned by deployment/web"},
+		{`{"kind":"Deployment","metadata":{"annotations":{"meta.helm.sh/release-name":"shop"}}}`, "the Helm release shop"},
+	} {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(tc.obj), &obj); err != nil {
+			t.Fatal(err)
+		}
+		l := &lesson{obj: obj, now: now}
+		l.look(func(...string) map[string]any { return nil })
+		var text []string
+		for _, f := range l.facts() {
+			text = append(text, f.text)
+		}
+		if got := strings.Join(text, "\n"); !strings.Contains(got, tc.want) || strings.Contains(got, "PodCompleted") {
+			t.Errorf("missing %q in:\n%s", tc.want, got)
+		}
+	}
+}
+
 // Every square can be closed by something he really says.
 func TestEverySquareCanClose(t *testing.T) {
 	if len(habits) != cardSize*cardSize-1 {

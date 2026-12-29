@@ -131,7 +131,7 @@ func (e *Expert) deal(c *card) {
 }
 
 // Mark closes the squares for what he has just said and reports whether
-// that completed a line.
+// that completed the first line on the card.
 func (e *Expert) Mark(said []string) bool {
 	text := strings.Join(said, "\n")
 	var seen []string
@@ -155,7 +155,7 @@ func (e *Expert) Mark(said []string) bool {
 				c.Done[id], changed = e.today(), true
 			}
 		}
-		bingo = len(c.lines()) > before
+		bingo = before == 0 && len(c.lines()) > 0
 		return changed
 	})
 	return bingo

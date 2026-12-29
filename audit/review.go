@@ -146,7 +146,7 @@ func (r *reviewer) basics(o *Object) {
 				sev = Medium
 			}
 		}
-		r.report(o, sev, f.Rule, f.Message, f.Fix, f.Path...)
+		r.report(o, sev, f.Rule, strings.TrimPrefix(f.Message, o.Ref()+" "), f.Fix, f.Path...)
 	}
 }
 
