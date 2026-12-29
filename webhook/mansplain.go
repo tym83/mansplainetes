@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tym83/mansplainetes/audit"
 	"github.com/tym83/mansplainetes/persona"
 )
 
@@ -83,10 +84,10 @@ func (m *Mansplainer) Mansplain(r *Request) []string {
 	obj, old := decode(r.Object), decode(r.OldObject)
 	name := r.Name
 	if name == "" {
-		name, _ = dig(obj, "metadata", "name").(string)
+		name, _ = audit.Dig(obj, "metadata", "name").(string)
 	}
 	if name == "" {
-		name, _ = dig(obj, "metadata", "generateName").(string)
+		name, _ = audit.Dig(obj, "metadata", "generateName").(string)
 	}
 	what := strings.ToLower(r.Kind.Kind)
 	if what == "" {
@@ -159,76 +160,30 @@ func (m *Mansplainer) credit(r *Request, old, obj map[string]any) []string {
 	return out
 }
 
+// said are the facts the webhook comments on. The review knows more rules;
+// a warning is not the place for all of them.
+var said = map[string]bool{
+	audit.RuleSingleReplica: true, audit.RuleFloatingTag: true, audit.RuleMemoryLimit: true,
+	audit.RuleRequests: true, audit.RuleReadiness: true, audit.RuleLiveness: true,
+}
+
 // PMS runs the PMS detector on an object: one hint per real, checkable
 // fact about its pods: no limits, no requests, a floating image tag, no
 // probes, a single replica. It never says anything the object does not
 // show. "Probably My Setup" is his opinion of it.
 func PMS(kind, name string, obj map[string]any) []string {
 	var out []string
-	spec := podSpec(kind, obj)
-	if spec == nil {
-		return nil
-	}
-	longRunning := kind != "Job" && kind != "CronJob"
-	if kind == "Deployment" || kind == "StatefulSet" {
-		if n, ok := number(dig(obj, "spec", "replicas")); ok && n == 1 {
-			out = append(out, persona.PMS+fmt.Sprintf(" %s/%s runs a single replica. I call that focus.", strings.ToLower(kind), name))
-		}
-	}
-	containers, _ := spec["containers"].([]any)
-	for _, c := range containers {
-		cm, _ := c.(map[string]any)
-		cname, _ := cm["name"].(string)
-		image, _ := cm["image"].(string)
-		if tag := floatingTag(image); tag != "" {
-			out = append(out, persona.PMS+fmt.Sprintf(" container %q runs %s, %s. Latest is the best version. Everyone knows that.", cname, image, tag))
-		}
-		if dig(cm, "resources", "limits", "memory") == nil {
-			out = append(out, persona.PMS+fmt.Sprintf(" container %q has no memory limit. Limits are for people who don't trust their code.", cname))
-		}
-		if dig(cm, "resources", "requests") == nil {
-			out = append(out, persona.PMS+fmt.Sprintf(" container %q has no resource requests. The scheduler should just know.", cname))
-		}
-		if longRunning && cm["readinessProbe"] == nil {
-			out = append(out, persona.PMS+fmt.Sprintf(" container %q has no readiness probe. It's ready when I say it's ready.", cname))
-		}
-		if longRunning && cm["livenessProbe"] == nil {
-			out = append(out, persona.PMS+fmt.Sprintf(" container %q has no liveness probe. If it were dead, I'd know.", cname))
+	for _, f := range audit.Basics(kind, name, obj) {
+		if said[f.Rule] {
+			out = append(out, persona.PMS+" "+f.Message+". "+persona.Quips[f.Rule])
 		}
 	}
 	return out
 }
 
-// floatingTag describes an image reference that does not pin a version:
-// no tag at all or ":latest", and no digest. It returns "" otherwise.
-func floatingTag(image string) string {
-	if image == "" || strings.Contains(image, "@") {
-		return ""
-	}
-	last := image[strings.LastIndex(image, "/")+1:]
-	_, tag, hasTag := strings.Cut(last, ":")
-	switch {
-	case !hasTag:
-		return "with no tag, which means latest"
-	case tag == "latest":
-		return "the latest tag"
-	}
-	return ""
-}
-
-// podSpec is the pod spec of a Pod or of a workload's pod template.
 func podSpec(kind string, obj map[string]any) map[string]any {
-	var v any
-	switch kind {
-	case "Pod":
-		v = dig(obj, "spec")
-	case "CronJob":
-		v = dig(obj, "spec", "jobTemplate", "spec", "template", "spec")
-	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "ReplicationController":
-		v = dig(obj, "spec", "template", "spec")
-	}
-	m, _ := v.(map[string]any)
-	return m
+	spec, _ := audit.PodSpec(kind, obj)
+	return spec
 }
 
 func images(spec map[string]any) map[string]string {
@@ -244,8 +199,8 @@ func images(spec map[string]any) map[string]string {
 }
 
 func replicas(old, obj map[string]any) (int64, int64, bool) {
-	a, ok1 := number(dig(old, "spec", "replicas"))
-	b, ok2 := number(dig(obj, "spec", "replicas"))
+	a, ok1 := audit.Number(audit.Dig(old, "spec", "replicas"))
+	b, ok2 := audit.Number(audit.Dig(obj, "spec", "replicas"))
 	return a, b, ok1 && ok2
 }
 
@@ -316,20 +271,4 @@ func decode(raw json.RawMessage) map[string]any {
 		_ = json.Unmarshal(raw, &m)
 	}
 	return m
-}
-
-func dig(v any, path ...string) any {
-	for _, p := range path {
-		m, ok := v.(map[string]any)
-		if !ok {
-			return nil
-		}
-		v = m[p]
-	}
-	return v
-}
-
-func number(v any) (int64, bool) {
-	f, ok := v.(float64)
-	return int64(f), ok
 }
