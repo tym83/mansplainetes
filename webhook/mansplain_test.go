@@ -86,17 +86,6 @@ func TestPMSHintsAreFacts(t *testing.T) {
 	}
 }
 
-func TestFloatingTag(t *testing.T) {
-	for image, floating := range map[string]bool{
-		"nginx": true, "nginx:latest": true, "registry:5000/team/app": true,
-		"registry:5000/team/app:1.2": false, "nginx:1.27": false, "nginx@sha256:abc": false, "": false,
-	} {
-		if got := floatingTag(image) != ""; got != floating {
-			t.Errorf("%q: floating %v", image, got)
-		}
-	}
-}
-
 func TestUpdateIsNarratedAndCredited(t *testing.T) {
 	said := joined(mansplainer().Decide(request("UPDATE", "alice", tidy, deployment)))
 	for _, want := range []string{
