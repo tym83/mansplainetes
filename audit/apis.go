@@ -19,50 +19,51 @@ package audit
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
-// removed lists API versions that Kubernetes no longer serves, the release
-// that dropped them and what to use instead ("" when nothing replaces it).
+// removedAPIs lists the API versions that Kubernetes no longer serves: the
+// release that dropped them, the version, what to use instead ("-" when
+// nothing replaces it) and the kinds.
 // Source: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+const removedAPIs = `
+1.16 extensions/v1beta1 apps/v1 Deployment,DaemonSet,ReplicaSet
+1.16 apps/v1beta1 apps/v1 Deployment,StatefulSet,ReplicaSet
+1.16 apps/v1beta2 apps/v1 Deployment,StatefulSet,DaemonSet,ReplicaSet
+1.16 extensions/v1beta1 networking.k8s.io/v1 NetworkPolicy
+1.16 extensions/v1beta1 - PodSecurityPolicy
+1.22 extensions/v1beta1 networking.k8s.io/v1 Ingress
+1.22 networking.k8s.io/v1beta1 networking.k8s.io/v1 Ingress,IngressClass
+1.22 rbac.authorization.k8s.io/v1beta1 rbac.authorization.k8s.io/v1 Role,ClusterRole,RoleBinding,ClusterRoleBinding
+1.22 apiextensions.k8s.io/v1beta1 apiextensions.k8s.io/v1 CustomResourceDefinition
+1.22 admissionregistration.k8s.io/v1beta1 admissionregistration.k8s.io/v1 MutatingWebhookConfiguration,ValidatingWebhookConfiguration
+1.22 apiregistration.k8s.io/v1beta1 apiregistration.k8s.io/v1 APIService
+1.22 certificates.k8s.io/v1beta1 certificates.k8s.io/v1 CertificateSigningRequest
+1.22 coordination.k8s.io/v1beta1 coordination.k8s.io/v1 Lease
+1.22 scheduling.k8s.io/v1beta1 scheduling.k8s.io/v1 PriorityClass
+1.22 storage.k8s.io/v1beta1 storage.k8s.io/v1 CSIDriver,CSINode,StorageClass,VolumeAttachment
+1.25 batch/v1beta1 batch/v1 CronJob
+1.25 discovery.k8s.io/v1beta1 discovery.k8s.io/v1 EndpointSlice
+1.25 events.k8s.io/v1beta1 events.k8s.io/v1 Event
+1.25 autoscaling/v2beta1 autoscaling/v2 HorizontalPodAutoscaler
+1.25 policy/v1beta1 policy/v1 PodDisruptionBudget
+1.25 policy/v1beta1 - PodSecurityPolicy
+1.25 node.k8s.io/v1beta1 node.k8s.io/v1 RuntimeClass
+1.26 autoscaling/v2beta2 autoscaling/v2 HorizontalPodAutoscaler
+1.26 flowcontrol.apiserver.k8s.io/v1beta1 flowcontrol.apiserver.k8s.io/v1 FlowSchema,PriorityLevelConfiguration
+1.27 storage.k8s.io/v1beta1 storage.k8s.io/v1 CSIStorageCapacity
+1.29 flowcontrol.apiserver.k8s.io/v1beta2 flowcontrol.apiserver.k8s.io/v1 FlowSchema,PriorityLevelConfiguration
+1.32 flowcontrol.apiserver.k8s.io/v1beta3 flowcontrol.apiserver.k8s.io/v1 FlowSchema,PriorityLevelConfiguration
+`
+
+// removed is removedAPIs by version and kind.
 var removed = map[string]struct{ in, use string }{}
 
 func init() {
-	for _, r := range []struct {
-		from, in, use string
-		kinds         []string
-	}{
-		{"extensions/v1beta1", "1.16", "apps/v1", []string{"Deployment", "DaemonSet", "ReplicaSet"}},
-		{"apps/v1beta1", "1.16", "apps/v1", []string{"Deployment", "StatefulSet"}},
-		{"apps/v1beta2", "1.16", "apps/v1", []string{"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"}},
-		{"extensions/v1beta1", "1.16", "networking.k8s.io/v1", []string{"NetworkPolicy"}},
-		{"extensions/v1beta1", "1.16", "", []string{"PodSecurityPolicy"}},
-		{"extensions/v1beta1", "1.22", "networking.k8s.io/v1", []string{"Ingress"}},
-		{"networking.k8s.io/v1beta1", "1.22", "networking.k8s.io/v1", []string{"Ingress", "IngressClass"}},
-		{"rbac.authorization.k8s.io/v1beta1", "1.22", "rbac.authorization.k8s.io/v1",
-			[]string{"Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"}},
-		{"apiextensions.k8s.io/v1beta1", "1.22", "apiextensions.k8s.io/v1", []string{"CustomResourceDefinition"}},
-		{"admissionregistration.k8s.io/v1beta1", "1.22", "admissionregistration.k8s.io/v1",
-			[]string{"MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"}},
-		{"apiregistration.k8s.io/v1beta1", "1.22", "apiregistration.k8s.io/v1", []string{"APIService"}},
-		{"certificates.k8s.io/v1beta1", "1.22", "certificates.k8s.io/v1", []string{"CertificateSigningRequest"}},
-		{"coordination.k8s.io/v1beta1", "1.22", "coordination.k8s.io/v1", []string{"Lease"}},
-		{"scheduling.k8s.io/v1beta1", "1.22", "scheduling.k8s.io/v1", []string{"PriorityClass"}},
-		{"storage.k8s.io/v1beta1", "1.22", "storage.k8s.io/v1", []string{"CSIDriver", "CSINode", "StorageClass", "VolumeAttachment"}},
-		{"batch/v1beta1", "1.25", "batch/v1", []string{"CronJob"}},
-		{"discovery.k8s.io/v1beta1", "1.25", "discovery.k8s.io/v1", []string{"EndpointSlice"}},
-		{"events.k8s.io/v1beta1", "1.25", "events.k8s.io/v1", []string{"Event"}},
-		{"autoscaling/v2beta1", "1.25", "autoscaling/v2", []string{"HorizontalPodAutoscaler"}},
-		{"policy/v1beta1", "1.25", "policy/v1", []string{"PodDisruptionBudget"}},
-		{"policy/v1beta1", "1.25", "", []string{"PodSecurityPolicy"}},
-		{"node.k8s.io/v1beta1", "1.25", "node.k8s.io/v1", []string{"RuntimeClass"}},
-		{"autoscaling/v2beta2", "1.26", "autoscaling/v2", []string{"HorizontalPodAutoscaler"}},
-		{"flowcontrol.apiserver.k8s.io/v1beta1", "1.26", "flowcontrol.apiserver.k8s.io/v1", []string{"FlowSchema", "PriorityLevelConfiguration"}},
-		{"storage.k8s.io/v1beta1", "1.27", "storage.k8s.io/v1", []string{"CSIStorageCapacity"}},
-		{"flowcontrol.apiserver.k8s.io/v1beta2", "1.29", "flowcontrol.apiserver.k8s.io/v1", []string{"FlowSchema", "PriorityLevelConfiguration"}},
-		{"flowcontrol.apiserver.k8s.io/v1beta3", "1.32", "flowcontrol.apiserver.k8s.io/v1", []string{"FlowSchema", "PriorityLevelConfiguration"}},
-	} {
-		for _, k := range r.kinds {
-			removed[r.from+" "+k] = struct{ in, use string }{r.in, r.use}
+	for line := range strings.SplitSeq(strings.TrimSpace(removedAPIs), "\n") {
+		f := strings.Fields(line)
+		for kind := range strings.SplitSeq(f[3], ",") {
+			removed[f[1]+" "+kind] = struct{ in, use string }{f[0], f[2]}
 		}
 	}
 }
@@ -70,7 +71,7 @@ func init() {
 func (r *reviewer) api(o *Object) {
 	if gone, ok := removed[o.APIVersion+" "+o.Kind]; ok {
 		fix := fmt.Sprintf("Change apiVersion to %s and check the fields that were renamed between the versions.", gone.use)
-		if gone.use == "" {
+		if gone.use == "-" {
 			fix = "Nothing replaces it one to one. Use Pod Security Admission: label the namespace with pod-security.kubernetes.io/enforce."
 		}
 		r.report(o, High, "removed-api", fmt.Sprintf("%s %s was removed in Kubernetes %s, so newer clusters reject it", o.APIVersion, o.Kind, gone.in),

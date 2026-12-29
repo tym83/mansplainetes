@@ -36,7 +36,7 @@ func found(s *Set) []string {
 // parse reads one manifest from a string.
 func parse(t *testing.T, manifest string) *Set {
 	t.Helper()
-	s := Load([]string{"-"}, false, strings.NewReader(manifest))
+	s := Loader{Stdin: strings.NewReader(manifest)}.Load("-")
 	if len(s.Errors) > 0 {
 		t.Fatalf("%v", s.Errors)
 	}
@@ -53,7 +53,7 @@ func rules(t *testing.T, manifest string) string {
 }
 
 func TestShopFindingsPointAtTheRightLines(t *testing.T) {
-	s := Load([]string{"testdata/shop"}, false, nil)
+	s := Loader{}.Load("testdata/shop")
 	got := strings.Join(found(s), "\n")
 	want := strings.Join([]string{
 		"scaling.yaml:1 removed-api",
@@ -86,7 +86,7 @@ func TestShopFindingsPointAtTheRightLines(t *testing.T) {
 }
 
 func TestTidyIsClean(t *testing.T) {
-	if got := found(Load([]string{"testdata/tidy"}, false, nil)); len(got) != 0 {
+	if got := found(Loader{}.Load("testdata/tidy")); len(got) != 0 {
 		t.Errorf("found fault with a tidy manifest: %v", got)
 	}
 }
@@ -100,22 +100,22 @@ const pod = `
         livenessProbe: {tcpSocket: {port: 1}}
 `
 
-func deployment(name string, replicas string, extra string) string {
+func webDeployment(replicas, extra string) string {
 	return fmt.Sprintf(`
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: %s}
+metadata: {name: web}
 spec:
   replicas: %s
-  selector: {matchLabels: {app: %s}}
+  selector: {matchLabels: {app: web}}
   template:
-    metadata: {labels: {app: %s, tier: front}}
+    metadata: {labels: {app: web, tier: front}}
     spec:%s%s
----`, name, replicas, name, name, pod, extra)
+---`, replicas, pod, extra)
 }
 
 func TestReferencesInsideTheSet(t *testing.T) {
-	web := deployment("web", "2", "")
+	web := webDeployment("2", "")
 	pdb := func(spec string) string {
 		return "\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata: {name: b}\nspec: {" + spec + "}\n"
 	}
@@ -140,8 +140,8 @@ func TestReferencesInsideTheSet(t *testing.T) {
 		"lonely service":           {"apiVersion: v1\nkind: Service\nmetadata: {name: s}\nspec: {selector: {app: x}}", ""},
 		"other namespace": {strings.Replace(web, "{name: web}", "{name: web, namespace: a}", 1) +
 			strings.Replace(service("selector: {app: other}"), "{name: s}", "{name: s, namespace: b}", 1), ""},
-		"single replica": {deployment("web", "1", ""), "single-replica"},
-		"single replica, somebody thought about it": {deployment("web", "1", "") + pdb("maxUnavailable: 1, "+match), ""},
+		"single replica": {webDeployment("1", ""), "single-replica"},
+		"single replica, somebody thought about it": {webDeployment("1", "") + pdb("maxUnavailable: 1, "+match), ""},
 		"duplicate": {web + web + pdb("maxUnavailable: 1, "+match), "duplicate-object"},
 		"ingress": {web + service("selector: {app: web}") + `---
 apiVersion: networking.k8s.io/v1
@@ -162,13 +162,14 @@ spec:
 func TestSecurity(t *testing.T) {
 	budget := "\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata: {name: b}\nspec: {maxUnavailable: 1, selector: {}}"
 	for name, tc := range map[string]struct{ extra, want string }{
-		"host namespaces": {"      hostNetwork: true\n      hostPID: true\n", "host-namespace host-namespace"},
+		"host network":    {"      hostNetwork: true\n", "host-namespace"},
+		"host processes":  {"      hostPID: true\n", "host-namespace"},
 		"yaml 1.1 yes":    {"      hostNetwork: yes\n", "host-namespace"},
 		"root":            {"      securityContext: {runAsUser: 0}\n", "runs-as-root"},
 		"init container":  {"      initContainers: [{name: i, image: busybox, securityContext: {capabilities: {add: [NET_ADMIN, SYS_ADMIN]}}}]\n", "floating-tag dangerous-capability"},
 		"env from secret": {"      initContainers: [{name: i, image: b:1, env: [{name: TOKEN, valueFrom: {}}, {name: TOKEN, value: $(X)}, {name: TOKEN_PATH, value: x}, {name: TOKEN, value: /run/t}]}]\n", ""},
 	} {
-		if got := rules(t, deployment("web", "2", tc.extra)+budget); got != tc.want {
+		if got := rules(t, webDeployment("2", tc.extra)+budget); got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
@@ -211,20 +212,20 @@ func TestLoad(t *testing.T) {
 	write("values.yaml", "replicas: 1\n")
 	write("notes.txt", "{{ not yaml")
 	write("sub/c.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: d}\n")
-	flat := Load([]string{dir}, false, nil)
+	flat := Loader{}.Load(dir)
 	if len(flat.Objects) != 2 || len(flat.Skipped) != 1 || len(flat.Errors) != 0 || !flat.Commented {
 		t.Errorf("flat: %d objects, skipped %v, errors %v", len(flat.Objects), flat.Skipped, flat.Errors)
 	}
 	if got := found(flat); len(got) != 1 || got[0] != "a.yaml:8 deprecated-api" {
 		t.Errorf("a List hides its items: %v", got)
 	}
-	if deep := Load([]string{dir}, true, nil); len(deep.Objects) != 3 {
+	if deep := (Loader{Recursive: true}).Load(dir); len(deep.Objects) != 3 {
 		t.Errorf("recursive: %d objects", len(deep.Objects))
 	}
 
-	write("broken/web.yaml", deployment("web", "2", "")+"\napiVersion: v1\nkind: Service\nmetadata: {name: s}\nspec: {selector: {app: x}}\n")
+	write("broken/web.yaml", webDeployment("2", "")+"\napiVersion: v1\nkind: Service\nmetadata: {name: s}\nspec: {selector: {app: x}}\n")
 	write("broken/tpl.yaml", "kind: {{ .Values.kind }}\n  a: b\n")
-	broken := Load([]string{filepath.Join(dir, "broken"), filepath.Join(dir, "missing.yaml")}, false, nil)
+	broken := Loader{}.Load(filepath.Join(dir, "broken"), filepath.Join(dir, "missing.yaml"))
 	if len(broken.Errors) != 2 || !strings.Contains(broken.Errors[0].Message, "helm template") {
 		t.Errorf("errors: %+v", broken.Errors)
 	}
@@ -235,7 +236,7 @@ func TestLoad(t *testing.T) {
 
 // Two documents without a separator between them are one broken document.
 func TestMissingSeparator(t *testing.T) {
-	s := Load([]string{"-"}, false, strings.NewReader("apiVersion: v1\nkind: ConfigMap\napiVersion: v1\nkind: Service\n"))
+	s := Loader{Stdin: strings.NewReader("apiVersion: v1\nkind: ConfigMap\napiVersion: v1\nkind: Service\n")}.Load("-")
 	if len(s.Errors) != 1 || !strings.Contains(s.Errors[0].Message, `"kind" already defined`) || strings.Contains(s.Errors[0].Message, "\n") {
 		t.Errorf("errors: %+v", s.Errors)
 	}

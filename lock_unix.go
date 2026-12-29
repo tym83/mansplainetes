@@ -20,6 +20,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -29,17 +30,26 @@ import (
 func lockDir(dir string, patience time.Duration) (unlock func(), err error) {
 	d, err := os.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cannot lock his directory: %w", err)
 	}
-	for deadline := time.Now().Add(patience); ; {
+	retry := time.NewTicker(5 * time.Millisecond)
+	defer retry.Stop()
+	giveUp := time.After(patience)
+	for {
 		err = syscall.Flock(int(d.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			return func() { _ = d.Close() }, nil // closing releases the lock
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) || time.Now().After(deadline) {
-			_ = d.Close()
-			return nil, err
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case <-retry.C:
+			continue
+		case <-giveUp:
+		}
+		break
 	}
+	_ = d.Close()
+	return nil, fmt.Errorf("cannot lock his directory: %w", err)
 }

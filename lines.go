@@ -16,7 +16,10 @@ limitations under the License.
 
 package main
 
-import "github.com/tym83/mansplainetes/persona"
+import (
+	"github.com/tym83/mansplainetes/audit"
+	"github.com/tym83/mansplainetes/persona"
+)
 
 // openers start every unsolicited explanation.
 var openers = persona.Openers
@@ -170,20 +173,20 @@ const tasteIntro = "Hm. Nothing is wrong with it. Give me a minute, I'll find so
 const tasteOutro = "That's only my taste, not a finding. There is nothing to change here."
 
 // verbBrags claim the commands that worked, by verb. %s is how many of the
-// noun.
+// noun, or how many times when there is none.
 var verbBrags = map[string]struct{ text, noun string }{
-	"get":          {"Looked at things %s. Mostly so nobody else had to.", "time"},
-	"describe":     {"Described things %s. People tell me I'm very descriptive.", "time"},
-	"apply":        {"Shipped %s. Single-handedly, if you don't count the hands.", "change"},
-	"create":       {"Created something from nothing %s. I'm basically an artist.", "time"},
-	"delete":       {"Cleaned up %s. Leaders make hard decisions.", "time"},
-	"logs":         {"Read logs %s, with great emotional distance.", "time"},
-	"exec":         {"Went inside a container %s. Hands-on leadership.", "time"},
-	"scale":        {"Scaled the business %s.", "time"},
-	"rollout":      {"Ran %s, and I pretty much invented the word.", "rollout command"},
-	"edit":         {"Improved live objects %s. Fearlessly.", "time"},
-	"patch":        {"Patched things %s. Like a quilt, but strategic.", "time"},
-	"port-forward": {"Built %s between teams. And ports.", "bridge"},
+	"get":          {text: "Looked at things %s. Mostly so nobody else had to."},
+	"describe":     {text: "Described things %s. People tell me I'm very descriptive."},
+	"apply":        {text: "Shipped %s. Single-handedly, if you don't count the hands.", noun: "change"},
+	"create":       {text: "Created something from nothing %s. I'm basically an artist."},
+	"delete":       {text: "Cleaned up %s. Leaders make hard decisions."},
+	"logs":         {text: "Read logs %s, with great emotional distance."},
+	"exec":         {text: "Went inside a container %s. Hands-on leadership."},
+	"scale":        {text: "Scaled the business %s."},
+	"rollout":      {text: "Ran %s, and I pretty much invented the word.", noun: "rollout command"},
+	"edit":         {text: "Improved live objects %s. Fearlessly."},
+	"patch":        {text: "Patched things %s. Like a quilt, but strategic."},
+	"port-forward": {text: "Built %s between teams. And ports.", noun: "bridge"},
 }
 
 // verbBrag claims every other verb.
@@ -233,21 +236,21 @@ const mentorOwnLine = "Interesting, it says here that you changed it yourself. A
 
 // kindLessons explain a kind to somebody who uses it every day.
 var kindLessons = map[string]string{
-	"Pod":                     "a pod is like a room for containers. I like to be in the room.",
-	"Deployment":              "a Deployment deploys. It's in the name. It keeps copies running, and copies means more than one. Usually.",
-	"StatefulSet":             "a StatefulSet is a Deployment that remembers things. I also remember things, mostly my own.",
-	"DaemonSet":               "a DaemonSet puts one pod on every node, wanted or not. I relate to that.",
-	"ReplicaSet":              "a ReplicaSet does the work and the Deployment gets the credit. Good system.",
-	"Job":                     "a Job runs until it's done. Some of us have a career.",
-	"CronJob":                 "a CronJob does the same thing on a schedule, whether or not anyone needs it. Like my stand-up.",
-	"Service":                 "a Service is one name for many pods. I'm one name for many opinions.",
-	"Ingress":                 "an Ingress lets people in. I'd have asked to see their qualifications.",
-	"ConfigMap":               "a ConfigMap maps config. Config. Map. Shall I draw it?",
-	"Secret":                  "a Secret is a secret. I won't read it out. I will let you know that I could.",
-	"Node":                    "a node is a computer. The big kind. You wouldn't have one at home.",
-	"Namespace":               "a namespace is a space for names. I didn't name it, but I'd have called it the same.",
-	"PersistentVolumeClaim":   "a claim is when you say something is yours and the cluster believes you. That's my whole method.",
-	"HorizontalPodAutoscaler": "an autoscaler adds pods when things get busy. Horizontal means sideways.",
+	audit.KindPod:                     "a pod is like a room for containers. I like to be in the room.",
+	audit.KindDeployment:              "a Deployment deploys. It's in the name. It keeps copies running, and copies means more than one. Usually.",
+	audit.KindStatefulSet:             "a StatefulSet is a Deployment that remembers things. I also remember things, mostly my own.",
+	audit.KindDaemonSet:               "a DaemonSet puts one pod on every node, wanted or not. I relate to that.",
+	audit.KindReplicaSet:              "a ReplicaSet does the work and the Deployment gets the credit. Good system.",
+	audit.KindJob:                     "a Job runs until it's done. Some of us have a career.",
+	audit.KindCronJob:                 "a CronJob does the same thing on a schedule, whether or not anyone needs it. Like my stand-up.",
+	audit.KindService:                 "a Service is one name for many pods. I'm one name for many opinions.",
+	audit.KindIngress:                 "an Ingress lets people in. I'd have asked to see their qualifications.",
+	audit.KindConfigMap:               "a ConfigMap maps config. Config. Map. Shall I draw it?",
+	audit.KindSecret:                  "a Secret is a secret. I won't read it out. I will let you know that I could.",
+	audit.KindNode:                    "a node is a computer. The big kind. You wouldn't have one at home.",
+	audit.KindNamespace:               "a namespace is a space for names. I didn't name it, but I'd have called it the same.",
+	audit.KindPersistentVolumeClaim:   "a claim is when you say something is yours and the cluster believes you. That's my whole method.",
+	audit.KindHorizontalPodAutoscaler: "an autoscaler adds pods when things get busy. Horizontal means sideways.",
 }
 
 // kindLesson explains a kind he has never heard of.

@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -51,7 +52,7 @@ type counters struct {
 var kubectlVerbs = map[string]bool{}
 
 func init() {
-	for _, v := range strings.Fields(`annotate api-resources api-versions apply attach auth autoscale
+	for v := range strings.FieldsSeq(`annotate api-resources api-versions apply attach auth autoscale
 		certificate cluster-info completion config cordon cp create debug delete describe diff drain
 		edit events exec explain expose get kustomize label logs patch plugin port-forward proxy
 		replace rollout run scale set taint top uncordon version wait`) {
@@ -59,9 +60,9 @@ func init() {
 	}
 }
 
-// Count remembers that a command with this verb worked or failed today.
+// Count adds a command with this verb to today's numbers.
 // A command stopped by a signal is neither.
-func (e *Expert) Count(args []string, ok bool) {
+func (e *Expert) Count(args []string, result tally) {
 	verb, _ := Parse(args)
 	if !kubectlVerbs[verb] {
 		verb = "other"
@@ -77,11 +78,8 @@ func (e *Expert) Count(args []string, ok bool) {
 			c.Days[today] = map[string]tally{}
 		}
 		t := c.Days[today][verb]
-		if ok {
-			t.OK++
-		} else {
-			t.Failed++
-		}
+		t.OK += result.OK
+		t.Failed += result.Failed
 		c.Days[today][verb] = t
 		for day := range c.Days {
 			if day < oldest {
@@ -174,7 +172,7 @@ func (s *session) brag(args []string) int {
 	}
 	y := s.expert.Year()
 	switch output {
-	case "json":
+	case outputJSON:
 		if err := printJSON(y); err != nil {
 			return s.fail("brag: %v", err)
 		}
@@ -203,7 +201,7 @@ func (e *Expert) Brag(y year) []string {
 		}
 		claimed++
 		if b, ok := verbBrags[r.Verb]; ok {
-			out = append(out, "- "+fmt.Sprintf(b.text, count(r.Worked, b.noun)))
+			out = append(out, "- "+fmt.Sprintf(b.text, count(r.Worked, cmp.Or(b.noun, "time"))))
 		} else if r.Verb != "other" {
 			out = append(out, "- "+fmt.Sprintf(verbBrag, r.Verb, count(r.Worked, "time")))
 		}

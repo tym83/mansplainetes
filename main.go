@@ -103,7 +103,7 @@ func (s *session) farewell() {
 
 // print writes facts to stdout, where he never talks.
 func (s *session) print(format string, a ...any) {
-	fmt.Print(asInvoked(fmt.Sprintf(format, a...), s.name))
+	_, _ = io.WriteString(os.Stdout, asInvoked(fmt.Sprintf(format, a...), s.name))
 }
 
 // fail reports why a command of his did not work, in plain words.
@@ -116,7 +116,7 @@ func (s *session) fail(format string, a ...any) int {
 // mansplainctl report [what he did].
 func (s *session) report(args []string) int {
 	msg, ok := s.expert.Report(strings.Join(args, " "))
-	fmt.Println(msg)
+	_, _ = fmt.Fprintln(os.Stdout, msg)
 	if !ok {
 		return 1
 	}
@@ -142,39 +142,49 @@ func run(args []string) int {
 	expert := newExpert()
 	// Nested calls come from scripts and plugins, not from the person.
 	listening := !off && depth == 0 && shouldTalk()
-	s := &session{expert: expert, kubectl: kubectl, depth: depth, name: commandName(os.Args[0]),
-		listening: listening, talk: listening && !expert.Fired()}
+	s := &session{
+		expert: expert, kubectl: kubectl, depth: depth, name: commandName(os.Args[0]),
+		listening: listening, talk: listening && !expert.Fired(),
+	}
 	// His own commands are his only as the first word, and with
 	// MANSPLAIN=off they go to kubectl like everything else.
 	if !off && len(args) >= 1 {
-		if command, ok := ownCommands[args[0]]; ok {
-			return command(s, args[1:])
+		if own, ok := ownCommands[args[0]]; ok {
+			return own(s, args[1:])
 		}
 	}
-	talk, say := s.talk, s.say
+	return s.passThrough(args)
+}
 
-	if talk {
-		if expert.FirstRun() {
-			say(banner)
-		}
-		say(expert.Before(args))
-	}
-
+// command prepares the real kubectl. Every kubectl he starts comes from
+// here, on the terminal he was started on and marked as nested in him.
+func command(kubectl string, depth int, args ...string) *exec.Cmd {
 	cmd := exec.Command(kubectl, args...)
 	cmd.Env = append(os.Environ(), depthEnv+"="+strconv.Itoa(depth+1))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.WaitDelay = waitDelay
+	return cmd
+}
+
+// passThrough runs your command as you typed it, with him around it.
+func (s *session) passThrough(args []string) int {
+	expert, talk, say := s.expert, s.talk, s.say
+	if talk {
+		s.introduce()
+		say(expert.Before(args))
+	}
+	cmd := command(s.kubectl, s.depth, args...)
 	var tail tailBuffer
 	if talk {
 		cmd.Stderr = io.MultiWriter(os.Stderr, &tail)
 	}
-	cmd.WaitDelay = waitDelay
-	err = runForwardingSignals(cmd)
+	err := runForwardingSignals(cmd)
 
 	var exit *exec.ExitError
 	switch {
 	case err == nil || errors.Is(err, exec.ErrWaitDelay):
 		if talk {
-			expert.Count(args, true)
+			expert.Count(args, tally{OK: 1})
 			say(expert.AfterSuccess(args))
 		}
 		return 0
@@ -183,7 +193,7 @@ func run(args []string) int {
 			return 128 + int(ws.Signal())
 		}
 		if talk {
-			expert.Count(args, false)
+			expert.Count(args, tally{Failed: 1})
 			say(expert.AfterFailure(tail.String()))
 		}
 		return exit.ExitCode()

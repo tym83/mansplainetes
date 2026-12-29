@@ -47,7 +47,7 @@ func (h *harness) write(name, text string) string {
 
 func (h *harness) fire() {
 	h.t.Helper()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if r := h.run(nil, "report", "enough"); r.code != 0 {
 			h.t.Fatalf("report: %+v", r)
 		}
@@ -161,7 +161,7 @@ func TestCleanReviewIsOnlyTaste(t *testing.T) {
 		!strings.Contains(r.stderr, tasteIntro) || !strings.Contains(r.stderr, tasteOutro) {
 		t.Errorf("%+v", r)
 	}
-	for _, line := range tastes(audit.Load([]string{"audit/testdata/tidy"}, false, nil)) {
+	for _, line := range tastes(audit.Loader{}.Load("audit/testdata/tidy")) {
 		if strings.Contains(line, "%!") || line == "" {
 			t.Errorf("taste: %q", line)
 		}
@@ -227,21 +227,21 @@ func TestYearForgetsOldDaysAndSurvivesDamage(t *testing.T) {
 	e.Counters = filepath.Join(t.TempDir(), "counters")
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local)
 	e.Now = func() time.Time { return now }
-	e.Count([]string{"get", "pods"}, true)
+	e.Count([]string{"get", "pods"}, tally{OK: 1})
 	now = now.AddDate(0, 0, keptDays-1)
-	e.Count([]string{"apply", "-f", "x"}, true)
+	e.Count([]string{"apply", "-f", "x"}, tally{OK: 1})
 	if y := e.Year(); y.Worked != 2 || y.ActiveDays != 2 || y.Since != "2026-01-01" {
 		t.Errorf("last day of the year: %+v", y)
 	}
 	now = now.AddDate(0, 0, 1)
-	e.Count([]string{"apply", "-f", "x"}, false)
+	e.Count([]string{"apply", "-f", "x"}, tally{Failed: 1})
 	if y := e.Year(); y.Worked != 1 || y.Failed != 1 || y.Since == "2026-01-01" {
 		t.Errorf("a day later: %+v", y)
 	}
 	if err := os.WriteFile(e.Counters, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.Count([]string{"get", "pods"}, true)
+	e.Count([]string{"get", "pods"}, tally{OK: 1})
 	if y := e.Year(); y.Worked != 1 {
 		t.Errorf("after damage: %+v", y)
 	}
@@ -251,9 +251,8 @@ func TestParallelCommandsAreAllCounted(t *testing.T) {
 	e := expert(t)
 	e.Counters = filepath.Join(t.TempDir(), "counters")
 	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func() { defer wg.Done(); e.Count([]string{"get"}, true) }()
+	for range 20 {
+		wg.Go(func() { e.Count([]string{"get"}, tally{OK: 1}) })
 	}
 	wg.Wait()
 	if y := e.Year(); y.Worked != 20 {
@@ -302,7 +301,7 @@ func TestMentorStatesFactsAndOnlyReads(t *testing.T) {
 		t.Errorf("claimed to be yours without a reason: %+v", r)
 	}
 	b, _ := os.ReadFile(calls)
-	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for l := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
 		if !strings.HasPrefix(l, "get -o json ") || !strings.Contains(l, "--context=lab") {
 			t.Errorf("not a read in the chosen context: %q", l)
 		}
@@ -367,8 +366,10 @@ func TestBingoClosesOnlyWhatHeSaid(t *testing.T) {
 func TestMentorOnOtherKinds(t *testing.T) {
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ obj, want string }{
-		{`{"kind":"PodDisruptionBudget","spec":{"maxUnavailable":1,"selector":{"matchLabels":{"app":"web"}}},"status":{"currentHealthy":3,"expectedPods":3,"disruptionsAllowed":1}}`,
-			"3 of 3 pods healthy, 1 eviction allowed now"},
+		{
+			`{"kind":"PodDisruptionBudget","spec":{"maxUnavailable":1,"selector":{"matchLabels":{"app":"web"}}},"status":{"currentHealthy":3,"expectedPods":3,"disruptionsAllowed":1}}`,
+			"3 of 3 pods healthy, 1 eviction allowed now",
+		},
 		{`{"kind":"CronJob","spec":{"schedule":"0 3 * * *","suspend":true},"status":{"lastScheduleTime":"2026-12-29T03:00:00Z"}}`, "0 jobs running, last started 9 hours ago, suspended"},
 		{`{"kind":"HorizontalPodAutoscaler","spec":{"maxReplicas":5,"scaleTargetRef":{"kind":"Deployment","name":"web"}},"status":{"currentReplicas":1,"desiredReplicas":3}}`, "between 1 and 5 replicas"},
 		{`{"kind":"Node","status":{"nodeInfo":{"kubeletVersion":"v1.38.0"},"conditions":[{"type":"Ready","status":"Unknown","reason":"NodeStatusUnknown"},{"type":"DiskPressure","status":"False"}]}}`, "Ready is Unknown (NodeStatusUnknown)"},
@@ -445,7 +446,7 @@ func TestBingoLineOffersAReport(t *testing.T) {
 	h.fake("echo ok\n")
 	h.run([]string{always}, "get", "pods")
 	b, _ := os.ReadFile(e.Card)
-	if err := os.WriteFile(h.cache("bingo"), b, 0o600); err != nil {
+	if err := writeFile(h.cache("bingo"), b); err != nil {
 		t.Fatal(err)
 	}
 	r := h.run([]string{always}, "bingo")

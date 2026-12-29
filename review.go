@@ -43,6 +43,9 @@ remarks around them are his, and appear only at a terminal.
 Exit codes: 0 reviewed, 1 something could not be read, 2 see --fail-on.
 `
 
+// outputJSON is the only value -o takes besides none.
+const outputJSON = "json"
+
 // exitFindings is the exit code for findings at or above --fail-on.
 const exitFindings = 2
 
@@ -84,13 +87,13 @@ func (s *session) review(args []string) int {
 	switch {
 	case len(files) == 0:
 		return s.fail("review: name what to review with -f FILE, -f DIRECTORY or -f -")
-	case output != "" && output != "json":
+	case output != "" && output != outputJSON:
 		return s.fail("review: unknown output format %q; the only one is json", output)
 	case failOn != "" && threshold.Rank() == 0:
 		return s.fail("review: --fail-on takes high, medium or low, not %q", failOn)
 	}
 
-	set := audit.Load(files, recursive, os.Stdin)
+	set := audit.Loader{Recursive: recursive, Stdin: os.Stdin}.Load(files...)
 	if len(set.Objects) == 0 && len(set.Errors) == 0 {
 		set.Errors = append(set.Errors, audit.Problem{File: files.String(), Message: "no Kubernetes objects found"})
 	}
@@ -105,7 +108,7 @@ func (s *session) review(args []string) int {
 	if len(set.Errors) > 0 {
 		code = 1
 	}
-	if output == "json" {
+	if output == outputJSON {
 		if err := printJSON(newReviewReport(set, findings)); err != nil {
 			return s.fail("review: %v", err)
 		}
@@ -116,8 +119,10 @@ func (s *session) review(args []string) int {
 }
 
 func newReviewReport(set *audit.Set, findings []audit.Finding) reviewReport {
-	r := reviewReport{Files: set.Files, Objects: len(set.Objects), Findings: findings,
-		Summary: map[string]int{}, Skipped: set.Skipped, Errors: set.Errors}
+	r := reviewReport{
+		Files: set.Files, Objects: len(set.Objects), Findings: findings,
+		Summary: map[string]int{}, Skipped: set.Skipped, Errors: set.Errors,
+	}
 	for _, sev := range []audit.Severity{audit.High, audit.Medium, audit.Low} {
 		r.Summary[string(sev)] = 0
 	}
@@ -220,7 +225,10 @@ func printJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
-	return enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		return fmt.Errorf("cannot write the JSON: %w", err)
+	}
+	return nil
 }
 
 func newFlags(name string) *flag.FlagSet {

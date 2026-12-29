@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -53,34 +54,36 @@ func (o *Object) Ref() string {
 func (o *Object) Line(path ...any) int {
 	n, line := o.node, o.node.Line
 	for _, p := range path {
-		for n != nil && n.Kind == yaml.AliasNode {
+		for n.Kind == yaml.AliasNode {
 			n = n.Alias
 		}
-		if n == nil {
-			return line
-		}
-		var next *yaml.Node
-		switch k := p.(type) {
-		case string:
-			if n.Kind == yaml.MappingNode {
-				for i := 0; i+1 < len(n.Content); i += 2 {
-					if n.Content[i].Value == k {
-						next, line = n.Content[i+1], n.Content[i].Line
-					}
-				}
-			}
-		case int:
-			if n.Kind == yaml.SequenceNode && k >= 0 && k < len(n.Content) {
-				next = n.Content[k]
-				line = next.Line
-			}
-		}
+		next, at := child(n, p)
 		if next == nil {
 			return line
 		}
-		n = next
+		n, line = next, at
 	}
 	return line
+}
+
+// child is what a map key or a list index leads to, and its line.
+func child(n *yaml.Node, step any) (*yaml.Node, int) {
+	switch k := step.(type) {
+	case string:
+		if n.Kind != yaml.MappingNode {
+			return nil, 0
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == k {
+				return n.Content[i+1], n.Content[i].Line
+			}
+		}
+	case int:
+		if n.Kind == yaml.SequenceNode && k >= 0 && k < len(n.Content) {
+			return n.Content[k], n.Content[k].Line
+		}
+	}
+	return nil, 0
 }
 
 // Problem is a file or a document that could not be reviewed.
@@ -103,15 +106,20 @@ type Set struct {
 // manifestExt are the files taken from a directory, as kubectl does.
 var manifestExt = map[string]bool{".yaml": true, ".yml": true, ".json": true}
 
-// Load reads manifests from files, directories and "-" (stdin). As with
-// kubectl, a directory is read without its subdirectories unless recursive
-// is set. A path that cannot be read is an error in the returned Set, so one
+// Loader reads manifests. As with kubectl, a directory is read without its
+// subdirectories unless Recursive is set.
+type Loader struct {
+	Recursive bool
+	Stdin     io.Reader // what "-" stands for
+}
+
+// Load reads files, directories and "-". A path that cannot be read is an error in the returned Set, so one
 // bad file does not hide what is wrong with the others.
-func Load(paths []string, recursive bool, stdin io.Reader) *Set {
+func (l Loader) Load(paths ...string) *Set {
 	s := &Set{}
 	for _, p := range paths {
 		if p == "-" {
-			b, err := io.ReadAll(stdin)
+			b, err := io.ReadAll(l.Stdin)
 			s.add("stdin", b, err)
 			continue
 		}
@@ -125,38 +133,40 @@ func Load(paths []string, recursive bool, stdin io.Reader) *Set {
 			s.add(p, b, err)
 			continue
 		}
-		s.addDir(p, recursive)
+		for _, f := range l.manifests(p, s) {
+			b, err := os.ReadFile(f)
+			s.add(f, b, err)
+		}
 	}
 	return s
 }
 
-func (s *Set) addDir(dir string, recursive bool) {
+// manifests lists the manifest files in a directory. What cannot be listed
+// becomes an error in s.
+func (l Loader) manifests(dir string, s *Set) []string {
+	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			s.add(p, nil, err)
-			return nil
-		case d.IsDir():
-			if p != dir && !recursive {
-				return filepath.SkipDir
-			}
-		case manifestExt[filepath.Ext(p)]:
-			b, err := os.ReadFile(p)
-			s.add(p, b, err)
+		case d.IsDir() && p != dir && !l.Recursive:
+			return filepath.SkipDir
+		case !d.IsDir() && manifestExt[filepath.Ext(p)]:
+			files = append(files, p)
 		}
 		return nil
 	})
 	if err != nil {
 		s.add(dir, nil, err)
 	}
+	return files
 }
 
 // add parses one file into the set.
 func (s *Set) add(file string, b []byte, err error) {
 	s.Files++
 	if err != nil {
-		var pe *fs.PathError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*fs.PathError](err); ok {
 			err = pe.Err
 		}
 		s.Errors = append(s.Errors, Problem{File: file, Message: err.Error()})
@@ -191,18 +201,22 @@ func (s *Set) addNode(file string, n *yaml.Node) {
 	}
 	body, err := decode(n)
 	if err != nil {
-		s.Errors = append(s.Errors, Problem{File: file, Line: n.Line, Message: oneLine(err)})
+		s.Errors = append(s.Errors, Problem{File: file, Line: n.Line, Message: err.Error()})
 		return
 	}
-	o := &Object{File: file, Body: body, node: n,
+	o := &Object{
+		File: file, Body: body, node: n,
 		APIVersion: Str(body, "apiVersion"), Kind: Str(body, "kind"),
-		Name: Str(body, "metadata", "name"), Namespace: Str(body, "metadata", "namespace")}
+		Name: Str(body, "metadata", "name"), Namespace: Str(body, "metadata", "namespace"),
+	}
 	switch {
 	case o.APIVersion == "" || o.Kind == "":
 		s.Skipped = append(s.Skipped, Problem{File: file, Line: n.Line, Message: "no apiVersion and kind, so not a Kubernetes object"})
 	case strings.HasPrefix(o.APIVersion, "kustomize.config.k8s.io/"):
-		s.Skipped = append(s.Skipped, Problem{File: file, Line: n.Line,
-			Message: "a kustomization; to review what it builds, run: kubectl kustomize <dir> | mansplainctl review -f -"})
+		s.Skipped = append(s.Skipped, Problem{
+			File: file, Line: n.Line,
+			Message: "a kustomization; to review what it builds, run: kubectl kustomize <dir> | mansplainctl review -f -",
+		})
 	case o.Kind == "List" && o.APIVersion == "v1":
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if items := n.Content[i+1]; n.Content[i].Value == "items" && items.Kind == yaml.SequenceNode {
@@ -225,12 +239,7 @@ func commented(n *yaml.Node) bool {
 	if n.HeadComment != "" || n.LineComment != "" || n.FootComment != "" {
 		return true
 	}
-	for _, c := range n.Content {
-		if commented(c) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(n.Content, commented)
 }
 
 // decode turns a YAML node into what the API server would see as JSON, with
@@ -238,7 +247,7 @@ func commented(n *yaml.Node) bool {
 func decode(n *yaml.Node) (map[string]any, error) {
 	var v any
 	if err := n.Decode(&v); err != nil {
-		return nil, err
+		return nil, errors.New(oneLine(err))
 	}
 	if _, ok := v.(map[string]any); !ok {
 		return nil, errors.New("not a mapping")
@@ -248,7 +257,10 @@ func decode(n *yaml.Node) (map[string]any, error) {
 		return nil, fmt.Errorf("cannot be written as JSON: %w", err)
 	}
 	var out map[string]any
-	return out, json.Unmarshal(b, &out)
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, fmt.Errorf("cannot be read back as JSON: %w", err)
+	}
+	return out, nil
 }
 
 // sortFindings puts findings in reading order.

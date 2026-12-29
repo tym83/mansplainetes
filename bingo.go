@@ -17,8 +17,11 @@ limitations under the License.
 package main
 
 import (
-	"math/rand"
+	"crypto/sha256"
+	"fmt"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -81,13 +84,15 @@ type card struct {
 	Done map[string]string `json:"done"`
 }
 
-// layout deals the squares, row by row.
+// layout deals the squares, row by row: in the order of a hash of the seed
+// and the habit, which looks shuffled and is the same every time.
 func (c card) layout() []habit {
-	r := rand.New(rand.NewSource(c.Seed))
-	out := append([]habit(nil), habits...)
-	r.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
-	middle := len(out) / 2
-	return append(out[:middle:middle], append([]habit{introduced}, out[middle:]...)...)
+	place := func(h habit) string {
+		sum := sha256.Sum256([]byte(strconv.FormatInt(c.Seed, 10) + h.id))
+		return string(sum[:])
+	}
+	out := slices.SortedFunc(slices.Values(habits), func(a, b habit) int { return strings.Compare(place(a), place(b)) })
+	return slices.Insert(out, len(out)/2, introduced)
 }
 
 // lines are the names of the completed rows, columns and diagonals.
@@ -95,7 +100,7 @@ func (c card) lines() []string {
 	squares := c.layout()
 	names := []string{"first", "second", "third", "fourth", "fifth"}
 	full := func(at func(i int) int) bool {
-		for i := 0; i < cardSize; i++ {
+		for i := range cardSize {
 			if c.Done[squares[at(i)].id] == "" {
 				return false
 			}
@@ -103,12 +108,12 @@ func (c card) lines() []string {
 		return true
 	}
 	var out []string
-	for n := 0; n < cardSize; n++ {
+	for n := range cardSize {
 		if full(func(i int) int { return n*cardSize + i }) {
 			out = append(out, "the "+names[n]+" row")
 		}
 	}
-	for n := 0; n < cardSize; n++ {
+	for n := range cardSize {
 		if full(func(i int) int { return i*cardSize + n }) {
 			out = append(out, "the "+names[n]+" column")
 		}
@@ -192,7 +197,11 @@ func (s *session) bingo(args []string) int {
 	c := readState[card](s.expert.Card)
 	s.expert.deal(&c)
 	s.say([]string{bingoRemark})
-	s.print("%s", c.render(term.IsTerminal(int(os.Stdout.Fd()))))
+	highlight := func(cell string) string { return cell }
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		highlight = func(cell string) string { return "\033[7m" + cell + "\033[0m" }
+	}
+	s.print("%s", c.render(highlight))
 	lines := c.lines()
 	closed := 0
 	for _, h := range c.layout() {
@@ -213,28 +222,20 @@ func (s *session) bingo(args []string) int {
 const squareWidth = 14
 
 // render draws the card. A closed square has an X in its corner, so the
-// card reads the same without colors.
-func (c card) render(color bool) string {
+// card reads the same without colors; highlight can add some.
+func (c card) render(highlight func(cell string) string) string {
 	const rows = 4
 	rule := strings.Repeat("+"+strings.Repeat("-", squareWidth), cardSize) + "+\n"
 	squares := c.layout()
 	var b strings.Builder
 	b.WriteString(rule)
-	for r := 0; r < cardSize; r++ {
+	for r := range cardSize {
 		row := squares[r*cardSize : (r+1)*cardSize]
-		for l := 0; l < rows; l++ {
+		for l := range rows {
 			for _, h := range row {
-				text, done := "", c.Done[h.id] != ""
-				if l == 0 {
-					if text = "[ ]"; done {
-						text = "[X]"
-					}
-				} else if words := wrap(h.label, squareWidth-2); l-1 < len(words) {
-					text = words[l-1]
-				}
-				cell := " " + text + strings.Repeat(" ", squareWidth-1-len(text))
-				if color && done {
-					cell = "\033[7m" + cell + "\033[0m"
+				cell := fmt.Sprintf(" %-*s", squareWidth-1, c.square(h, l))
+				if c.Done[h.id] != "" {
+					cell = highlight(cell)
 				}
 				b.WriteString("|" + cell)
 			}
@@ -245,11 +246,23 @@ func (c card) render(color bool) string {
 	return b.String()
 }
 
+// square is one line of a square: its mark, then its label.
+func (c card) square(h habit, line int) string {
+	words := append([]string{"[ ]"}, wrap(h.label, squareWidth-2)...)
+	if c.Done[h.id] != "" {
+		words[0] = "[X]"
+	}
+	if line < len(words) {
+		return words[line]
+	}
+	return ""
+}
+
 // wrap breaks text into lines of at most width characters.
 func wrap(text string, width int) []string {
 	var out []string
 	line := ""
-	for _, w := range strings.Fields(text) {
+	for w := range strings.FieldsSeq(text) {
 		switch {
 		case line == "":
 			line = w

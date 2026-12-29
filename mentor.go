@@ -43,12 +43,20 @@ and appears only at a terminal. Values of Secrets are never shown.
 Connection flags are kubectl's: --context, --kubeconfig, --as and so on.
 `
 
+// Names that kubectl gives itself and its verbs.
+const (
+	kubectlName = "kubectl"
+	verbApply   = "apply"
+	verbGet     = "get"
+	verbScale   = "scale"
+)
+
 // connectionFlags choose where and as whom kubectl reads. They are the only
 // flags mentor passes on; everything else would change what "get" returns.
 var connectionFlags = map[string]bool{}
 
 func init() {
-	for _, f := range strings.Fields(`-n --namespace --context --kubeconfig --cluster --user -s --server
+	for f := range strings.FieldsSeq(`-n --namespace --context --kubeconfig --cluster --user -s --server
 		--token --as --as-group --as-uid --request-timeout --certificate-authority --client-certificate
 		--client-key --tls-server-name --cache-dir`) {
 		connectionFlags[f] = true
@@ -149,19 +157,15 @@ func (s *session) mentor(args []string) int {
 // get runs "kubectl get ... -o json", the only thing mentor ever asks of a
 // cluster. kubectl's own errors go to stderr when there is one.
 func (s *session) get(args []string, stderr io.Writer) (map[string]any, string, int) {
-	cmd := exec.Command(s.kubectl, append([]string{"get", "-o", "json"}, args...)...)
-	cmd.Env = append(os.Environ(), depthEnv+"="+strconv.Itoa(s.depth+1))
-	cmd.Stdin = os.Stdin
+	cmd := command(s.kubectl, s.depth, append([]string{verbGet, "-o", outputJSON}, args...)...)
 	var out bytes.Buffer
 	var tail tailBuffer
 	cmd.Stdout, cmd.Stderr = &out, &tail
 	if stderr != nil {
 		cmd.Stderr = io.MultiWriter(stderr, &tail)
 	}
-	cmd.WaitDelay = waitDelay
 	err := runForwardingSignals(cmd)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 			return nil, tail.String(), 128 + int(ws.Signal())
 		}
@@ -207,13 +211,13 @@ func (e *Expert) changes(obj map[string]any) (all []change, yours *change) {
 		c.at, _ = time.Parse(time.RFC3339, audit.Str(m, "time"))
 		switch verb, isVerb := strings.CutPrefix(c.manager, "kubectl-"); {
 		case c.manager == "kubectl-client-side-apply" || c.manager == "kubectl-last-applied":
-			c.verb = "apply"
+			c.verb = verbApply
 		case isVerb && kubectlVerbs[verb]:
 			c.verb = verb
-		case c.manager == "kubectl" && sub == "scale":
-			c.verb = "scale"
-		case c.manager == "kubectl" && audit.Str(m, "operation") == "Apply":
-			c.verb = "apply"
+		case c.manager == kubectlName && sub == verbScale:
+			c.verb = verbScale
+		case c.manager == kubectlName && audit.Str(m, "operation") == "Apply":
+			c.verb = verbApply
 		}
 		all = append(all, c)
 	}
@@ -270,9 +274,9 @@ func (l *lesson) look(get func(args ...string) map[string]any) {
 	l.lookUp(get)
 	kind := audit.Str(l.obj, "kind")
 	switch kind {
-	case "Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet":
+	case audit.KindPod, audit.KindDeployment, audit.KindStatefulSet, audit.KindDaemonSet, audit.KindReplicaSet:
 		labels := audit.Labels(audit.Dig(l.obj, "metadata", "labels"))
-		if kind != "Pod" {
+		if kind != audit.KindPod {
 			labels = audit.Labels(audit.Dig(l.obj, "spec", "template", "metadata", "labels"))
 		}
 		for _, svc := range audit.Maps(get("services")["items"]) {
@@ -280,13 +284,13 @@ func (l *lesson) look(get func(args ...string) map[string]any) {
 				l.services = append(l.services, "service/"+audit.Str(svc, "metadata", "name"))
 			}
 		}
-	case "Service":
+	case audit.KindService:
 		l.lookAtEndpoints(get)
 	}
 	switch kind {
-	case "Pod":
+	case audit.KindPod:
 		l.pods = []map[string]any{l.obj}
-	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job":
+	case audit.KindDeployment, audit.KindStatefulSet, audit.KindDaemonSet, audit.KindReplicaSet, audit.KindJob:
 		if sel := selectorQuery(audit.Dig(l.obj, "spec", "selector")); sel != "" {
 			l.pods = audit.Maps(get("pods", "-l", sel)["items"])
 		}
@@ -399,72 +403,106 @@ func (l *lesson) facts() []fact {
 	return out
 }
 
-// purpose is what the object is for: containers, ports, hosts, keys.
+// purposes say what an object is for, by kind: ports, hosts, keys. For a
+// kind that runs pods this comes after its containers.
+var purposes = map[string]func(*lesson) []string{
+	audit.KindService:                 (*lesson).servicePurpose,
+	audit.KindIngress:                 (*lesson).ingressPurpose,
+	audit.KindPodDisruptionBudget:     (*lesson).budgetPurpose,
+	audit.KindConfigMap:               (*lesson).keysPurpose,
+	audit.KindSecret:                  (*lesson).keysPurpose,
+	audit.KindCronJob:                 (*lesson).cronPurpose,
+	audit.KindHorizontalPodAutoscaler: (*lesson).autoscalerPurpose,
+}
+
+// purpose is what the object is for.
 func (l *lesson) purpose() []string {
 	kind := audit.Str(l.obj, "kind")
 	var out []string
 	spec, _ := audit.PodSpec(kind, l.obj)
 	for _, c := range audit.Maps(spec["containers"]) {
-		line := fmt.Sprintf("container %s, image %s", audit.Str(c, "name"), audit.Str(c, "image"))
-		var ports []string
-		for _, p := range audit.Maps(c["ports"]) {
-			if n, ok := audit.Number(p["containerPort"]); ok {
-				ports = append(ports, strconv.FormatInt(n, 10))
-			}
-		}
-		if len(ports) > 0 {
-			line += ", port " + strings.Join(ports, ", ")
-		}
-		out = append(out, line)
+		out = append(out, containerLine(c))
 	}
-	switch kind {
-	case "Service":
-		typ := audit.Str(l.obj, "spec", "type")
-		if typ == "ExternalName" {
-			return []string{"ExternalName, an alias for " + audit.Str(l.obj, "spec", "externalName")}
-		}
-		var ports []string
-		for _, p := range audit.Maps(audit.Dig(l.obj, "spec", "ports")) {
-			ports = append(ports, fmt.Sprintf("%v to %v", p["port"], p["targetPort"]))
-		}
-		if len(ports) > 0 {
-			typ += ", port " + strings.Join(ports, ", ")
-		}
-		if sel := selectorQuery(map[string]any{"matchLabels": audit.Dig(l.obj, "spec", "selector")}); sel != "" {
-			return []string{typ + ", to pods with " + sel}
-		}
-		return []string{typ + ", without a selector, so something else manages its endpoints"}
-	case "Ingress":
-		for _, r := range audit.Maps(audit.Dig(l.obj, "spec", "rules")) {
-			host := audit.Str(r, "host")
-			if host == "" {
-				host = "any host"
-			}
-			for _, p := range audit.Maps(audit.Dig(r, "http", "paths")) {
-				out = append(out, fmt.Sprintf("sends %s%s to service/%s", host, audit.Str(p, "path"), audit.Str(p, "backend", "service", "name")))
-			}
-		}
-	case "PodDisruptionBudget":
-		for _, f := range []string{"minAvailable", "maxUnavailable"} {
-			if v := audit.Dig(l.obj, "spec", f); v != nil {
-				out = append(out, fmt.Sprintf("limits evictions of pods with %s to %s %v", selectorQuery(audit.Dig(l.obj, "spec", "selector")), f, v))
-			}
-		}
-	case "ConfigMap", "Secret":
-		data, _ := l.obj["data"].(map[string]any)
-		binary, _ := l.obj["binaryData"].(map[string]any)
-		return []string{"holds " + count(len(data)+len(binary), "key")}
-	case "CronJob":
-		out = append(out, "schedule "+audit.Str(l.obj, "spec", "schedule"))
-	case "HorizontalPodAutoscaler":
-		low, ok := audit.Number(audit.Dig(l.obj, "spec", "minReplicas"))
-		if !ok {
-			low = 1
-		}
-		out = append(out, fmt.Sprintf("scales %s/%s between %d and %v replicas", strings.ToLower(audit.Str(l.obj, "spec", "scaleTargetRef", "kind")),
-			audit.Str(l.obj, "spec", "scaleTargetRef", "name"), low, audit.Dig(l.obj, "spec", "maxReplicas")))
+	if more := purposes[kind]; more != nil {
+		out = append(out, more(l)...)
 	}
 	return out
+}
+
+func containerLine(c map[string]any) string {
+	line := fmt.Sprintf("container %s, image %s", audit.Str(c, "name"), audit.Str(c, "image"))
+	var ports []string
+	for _, p := range audit.Maps(c["ports"]) {
+		if n, ok := audit.Number(p["containerPort"]); ok {
+			ports = append(ports, strconv.FormatInt(n, 10))
+		}
+	}
+	if len(ports) > 0 {
+		line += ", port " + strings.Join(ports, ", ")
+	}
+	return line
+}
+
+func (l *lesson) servicePurpose() []string {
+	typ := audit.Str(l.obj, "spec", "type")
+	if typ == "ExternalName" {
+		return []string{"ExternalName, an alias for " + audit.Str(l.obj, "spec", "externalName")}
+	}
+	var ports []string
+	for _, p := range audit.Maps(audit.Dig(l.obj, "spec", "ports")) {
+		ports = append(ports, fmt.Sprintf("%v to %v", p["port"], p["targetPort"]))
+	}
+	if len(ports) > 0 {
+		typ += ", port " + strings.Join(ports, ", ")
+	}
+	if sel := selectorQuery(map[string]any{"matchLabels": audit.Dig(l.obj, "spec", "selector")}); sel != "" {
+		return []string{typ + ", to pods with " + sel}
+	}
+	return []string{typ + ", without a selector, so something else manages its endpoints"}
+}
+
+func (l *lesson) ingressPurpose() []string {
+	var out []string
+	for _, r := range audit.Maps(audit.Dig(l.obj, "spec", "rules")) {
+		host := audit.Str(r, "host")
+		if host == "" {
+			host = "any host"
+		}
+		for _, p := range audit.Maps(audit.Dig(r, "http", "paths")) {
+			out = append(out, fmt.Sprintf("sends %s%s to service/%s", host, audit.Str(p, "path"), audit.Str(p, "backend", "service", "name")))
+		}
+	}
+	return out
+}
+
+func (l *lesson) budgetPurpose() []string {
+	var out []string
+	for _, f := range []string{"minAvailable", "maxUnavailable"} {
+		if v := audit.Dig(l.obj, "spec", f); v != nil {
+			out = append(out, fmt.Sprintf("limits evictions of pods with %s to %s %v", selectorQuery(audit.Dig(l.obj, "spec", "selector")), f, v))
+		}
+	}
+	return out
+}
+
+// keysPurpose counts the keys of a ConfigMap or a Secret and shows none.
+func (l *lesson) keysPurpose() []string {
+	data, _ := l.obj["data"].(map[string]any)
+	binary, _ := l.obj["binaryData"].(map[string]any)
+	return []string{"holds " + count(len(data)+len(binary), "key")}
+}
+
+func (l *lesson) cronPurpose() []string {
+	return []string{"schedule " + audit.Str(l.obj, "spec", "schedule")}
+}
+
+func (l *lesson) autoscalerPurpose() []string {
+	low, ok := audit.Number(audit.Dig(l.obj, "spec", "minReplicas"))
+	if !ok {
+		low = 1
+	}
+	return []string{fmt.Sprintf("scales %s/%s between %d and %v replicas", strings.ToLower(audit.Str(l.obj, "spec", "scaleTargetRef", "kind")),
+		audit.Str(l.obj, "spec", "scaleTargetRef", "name"), low, audit.Dig(l.obj, "spec", "maxReplicas"))}
 }
 
 // keeper is who brings the object back to its declared state.
@@ -490,97 +528,148 @@ func (l *lesson) keeper() string {
 		return strings.Join(out, "; ")
 	}
 	switch kind := audit.Str(l.obj, "kind"); kind {
-	case "Pod":
+	case audit.KindPod:
 		return "nobody. No controller owns this pod, so nothing recreates it if it is deleted"
-	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob":
+	case audit.KindDeployment, audit.KindStatefulSet, audit.KindDaemonSet, audit.KindReplicaSet, audit.KindJob, audit.KindCronJob:
 		return "Kubernetes itself keeps its pods running; nothing owns the " + strings.ToLower(kind)
 	}
 	return "nothing owns it"
 }
 
+// states say in one line how an object is doing, by kind; "" is nothing to
+// say.
+var states = map[string]func(*lesson) string{
+	audit.KindDeployment:              (*lesson).replicasState,
+	audit.KindStatefulSet:             (*lesson).replicasState,
+	audit.KindReplicaSet:              (*lesson).replicasState,
+	audit.KindDaemonSet:               (*lesson).daemonSetState,
+	audit.KindJob:                     (*lesson).jobState,
+	audit.KindCronJob:                 (*lesson).cronJobState,
+	audit.KindPod:                     (*lesson).podState,
+	audit.KindService:                 (*lesson).serviceState,
+	audit.KindHorizontalPodAutoscaler: (*lesson).autoscalerState,
+	audit.KindPersistentVolumeClaim:   (*lesson).phase,
+	"PersistentVolume":                (*lesson).phase,
+	audit.KindNamespace:               (*lesson).phase,
+	audit.KindPodDisruptionBudget:     (*lesson).budgetState,
+	audit.KindNode:                    (*lesson).nodeState,
+}
+
+// num is a number in the object, 0 when it is not there.
+func (l *lesson) num(path ...any) int64 {
+	n, _ := audit.Number(audit.Dig(l.obj, path...))
+	return n
+}
+
+// is reports a boolean in the object that is set to true.
+func (l *lesson) is(path ...any) bool {
+	b, _ := audit.Dig(l.obj, path...).(bool)
+	return b
+}
+
 // status is what is happening to the object now.
 func (l *lesson) status() []string {
-	num := func(path ...any) int64 { n, _ := audit.Number(audit.Dig(l.obj, path...)); return n }
-	is := func(path ...any) bool { b, _ := audit.Dig(l.obj, path...).(bool); return b }
 	var out []string
-	switch kind := audit.Str(l.obj, "kind"); kind {
-	case "Deployment", "StatefulSet", "ReplicaSet":
-		want := int64(1)
-		if n, ok := audit.Number(audit.Dig(l.obj, "spec", "replicas")); ok {
-			want = n
+	if state := states[audit.Str(l.obj, "kind")]; state != nil {
+		if line := state(l); line != "" {
+			out = append(out, line)
 		}
-		line := fmt.Sprintf("%d of %d replicas ready", num("status", "readyReplicas"), want)
-		if kind != "ReplicaSet" {
-			line += fmt.Sprintf(", %d on the latest revision", num("status", "updatedReplicas"))
-		}
-		if is("spec", "paused") {
-			line += ", rollout paused"
-		}
-		out = append(out, line)
-	case "DaemonSet":
-		out = append(out, fmt.Sprintf("ready on %d of %d nodes, %d on the latest revision",
-			num("status", "numberReady"), num("status", "desiredNumberScheduled"), num("status", "updatedNumberScheduled")))
-	case "Job":
-		out = append(out, fmt.Sprintf("%d active, %d succeeded, %d failed",
-			num("status", "active"), num("status", "succeeded"), num("status", "failed")))
-	case "CronJob":
-		active, _ := audit.Dig(l.obj, "status", "active").([]any)
-		line := count(len(active), "job") + " running, never started one yet"
-		if at, err := time.Parse(time.RFC3339, audit.Str(l.obj, "status", "lastScheduleTime")); err == nil {
-			line = count(len(active), "job") + " running, last started " + ago(l.now.Sub(at))
-		}
-		if is("spec", "suspend") {
-			line += ", suspended"
-		}
-		out = append(out, line)
-	case "Pod":
-		line := audit.Str(l.obj, "status", "phase")
-		if node := audit.Str(l.obj, "spec", "nodeName"); node != "" {
-			line += " on " + node
-		} else {
-			line += ", not on any node"
-		}
-		out = append(out, line)
-	case "Service":
-		if l.sliced && l.ready == 0 {
-			out = append(out, "no ready endpoints, so nothing answers behind it")
-		} else if l.sliced {
-			out = append(out, count(l.ready, "ready endpoint"))
-		}
-	case "HorizontalPodAutoscaler":
-		out = append(out, fmt.Sprintf("%s, %d wanted", count(int(num("status", "currentReplicas")), "replica"), num("status", "desiredReplicas")))
-	case "PersistentVolumeClaim", "PersistentVolume", "Namespace":
-		out = append(out, audit.Str(l.obj, "status", "phase"))
-	case "PodDisruptionBudget":
-		out = append(out, fmt.Sprintf("%d of %d pods healthy, %s allowed now", num("status", "currentHealthy"),
-			num("status", "expectedPods"), count(int(num("status", "disruptionsAllowed")), "eviction")))
-	case "Node":
-		line := "kubelet " + audit.Str(l.obj, "status", "nodeInfo", "kubeletVersion")
-		if is("spec", "unschedulable") {
-			line += ", cordoned"
-		}
-		out = append(out, line)
 	}
-	if g, seen := num("metadata", "generation"), num("status", "observedGeneration"); seen > 0 && seen < g {
+	if g, seen := l.num("metadata", "generation"), l.num("status", "observedGeneration"); seen > 0 && seen < g {
 		out = append(out, "its controller has not processed the latest change yet")
 	}
 	out = append(out, badConditions(l.obj)...)
 	out = append(out, podTroubles(l.pods)...)
-	if len(out) == 0 && l.obj["status"] == nil {
+	switch {
+	case len(out) > 0:
+		return out
+	case l.obj["status"] == nil:
 		return []string{"it reports no status"}
-	} else if len(out) == 0 {
-		return []string{"its status shows no problem he recognizes"}
 	}
-	return out
+	return []string{"its status shows no problem he recognizes"}
 }
 
-// problemWhen is the status that makes a well-known condition a problem.
-// Other conditions are left out: nothing says which way they point.
-var problemWhen = map[string]string{
-	"Available": "False", "Progressing": "False", "Ready": "False", "PodScheduled": "False",
-	"Initialized": "False", "AbleToScale": "False", "ScalingActive": "False",
-	"ReplicaFailure": "True", "MemoryPressure": "True", "DiskPressure": "True", "PIDPressure": "True",
-	"NetworkUnavailable": "True", "Failed": "True", "Stalled": "True",
+func (l *lesson) replicasState() string {
+	want, ok := audit.Number(audit.Dig(l.obj, "spec", "replicas"))
+	if !ok {
+		want = 1
+	}
+	line := fmt.Sprintf("%d of %d replicas ready", l.num("status", "readyReplicas"), want)
+	if audit.Str(l.obj, "kind") != audit.KindReplicaSet {
+		line += fmt.Sprintf(", %d on the latest revision", l.num("status", "updatedReplicas"))
+	}
+	if l.is("spec", "paused") {
+		line += ", rollout paused"
+	}
+	return line
+}
+
+func (l *lesson) daemonSetState() string {
+	return fmt.Sprintf("ready on %d of %d nodes, %d on the latest revision",
+		l.num("status", "numberReady"), l.num("status", "desiredNumberScheduled"), l.num("status", "updatedNumberScheduled"))
+}
+
+func (l *lesson) jobState() string {
+	return fmt.Sprintf("%d active, %d succeeded, %d failed",
+		l.num("status", "active"), l.num("status", "succeeded"), l.num("status", "failed"))
+}
+
+func (l *lesson) cronJobState() string {
+	active, _ := audit.Dig(l.obj, "status", "active").([]any)
+	line := count(len(active), "job") + " running, never started one yet"
+	if at, err := time.Parse(time.RFC3339, audit.Str(l.obj, "status", "lastScheduleTime")); err == nil {
+		line = count(len(active), "job") + " running, last started " + ago(l.now.Sub(at))
+	}
+	if l.is("spec", "suspend") {
+		line += ", suspended"
+	}
+	return line
+}
+
+func (l *lesson) podState() string {
+	if node := audit.Str(l.obj, "spec", "nodeName"); node != "" {
+		return l.phase() + " on " + node
+	}
+	return l.phase() + ", not on any node"
+}
+
+func (l *lesson) serviceState() string {
+	switch {
+	case !l.sliced:
+		return ""
+	case l.ready == 0:
+		return "no ready endpoints, so nothing answers behind it"
+	}
+	return count(l.ready, "ready endpoint")
+}
+
+func (l *lesson) autoscalerState() string {
+	return fmt.Sprintf("%s, %d wanted", count(int(l.num("status", "currentReplicas")), "replica"), l.num("status", "desiredReplicas"))
+}
+
+func (l *lesson) phase() string { return audit.Str(l.obj, "status", "phase") }
+
+func (l *lesson) budgetState() string {
+	return fmt.Sprintf("%d of %d pods healthy, %s allowed now", l.num("status", "currentHealthy"),
+		l.num("status", "expectedPods"), count(int(l.num("status", "disruptionsAllowed")), "eviction"))
+}
+
+func (l *lesson) nodeState() string {
+	line := "kubelet " + audit.Str(l.obj, "status", "nodeInfo", "kubeletVersion")
+	if l.is("spec", "unschedulable") {
+		line += ", cordoned"
+	}
+	return line
+}
+
+// problems are well-known conditions and the status that makes each of them
+// a problem. Other conditions are left out: nothing says which way they
+// point.
+var problems = map[string]bool{
+	"Available": false, "Progressing": false, "Ready": false, "PodScheduled": false,
+	"Initialized": false, "AbleToScale": false, "ScalingActive": false,
+	"ReplicaFailure": true, "MemoryPressure": true, "DiskPressure": true, "PIDPressure": true,
+	"NetworkUnavailable": true, "Failed": true, "Stalled": true,
 }
 
 // badConditions are the conditions that say something is wrong, in the
@@ -589,8 +678,9 @@ func badConditions(obj map[string]any) []string {
 	var out []string
 	for _, c := range audit.Maps(audit.Dig(obj, "status", "conditions")) {
 		typ, status, reason := audit.Str(c, "type"), audit.Str(c, "status"), audit.Str(c, "reason")
-		bad := problemWhen[typ]
-		if bad == "" || status != bad && status != "Unknown" || reason == "PodCompleted" {
+		bad, known := problems[typ]
+		holds, err := strconv.ParseBool(status) // an error is Unknown
+		if !known || err == nil && holds != bad || reason == "PodCompleted" {
 			continue
 		}
 		line := typ + " is " + status
@@ -612,26 +702,11 @@ const maxTroubles = 5
 func podTroubles(pods []map[string]any) []string {
 	var out []string
 	for _, p := range pods {
-		for _, list := range []string{"initContainerStatuses", "containerStatuses"} {
-			for _, c := range audit.Maps(audit.Dig(p, "status", list)) {
-				var parts []string
-				if r := audit.Str(c, "state", "waiting", "reason"); r != "" && r != "PodInitializing" {
-					parts = append(parts, "waiting, "+r)
-				}
-				if n, _ := audit.Number(audit.Dig(c, "state", "terminated", "exitCode")); n != 0 {
-					parts = append(parts, fmt.Sprintf("exited with code %d", n))
-				}
-				if n, _ := audit.Number(c["restartCount"]); n > 0 {
-					text := "restarted " + count(int(n), "time")
-					if r := audit.Str(c, "lastState", "terminated", "reason"); r != "" {
-						code, _ := audit.Number(audit.Dig(c, "lastState", "terminated", "exitCode"))
-						text += fmt.Sprintf(", last exit code %d (%s)", code, r)
-					}
-					parts = append(parts, text)
-				}
-				if len(parts) > 0 {
-					out = append(out, fmt.Sprintf("pod %s, container %s: %s", audit.Str(p, "metadata", "name"), audit.Str(c, "name"), strings.Join(parts, "; ")))
-				}
+		containers := append(audit.Maps(audit.Dig(p, "status", "initContainerStatuses")),
+			audit.Maps(audit.Dig(p, "status", "containerStatuses"))...)
+		for _, c := range containers {
+			if t := containerTrouble(c); t != "" {
+				out = append(out, fmt.Sprintf("pod %s, container %s: %s", audit.Str(p, "metadata", "name"), audit.Str(c, "name"), t))
 			}
 		}
 	}
@@ -639,6 +714,26 @@ func podTroubles(pods []map[string]any) []string {
 		out = append(out[:maxTroubles], count(more, "more container")+" with problems")
 	}
 	return out
+}
+
+// containerTrouble is what is wrong with a container, or "".
+func containerTrouble(c map[string]any) string {
+	var parts []string
+	if r := audit.Str(c, "state", "waiting", "reason"); r != "" && r != "PodInitializing" {
+		parts = append(parts, "waiting, "+r)
+	}
+	if n, _ := audit.Number(audit.Dig(c, "state", "terminated", "exitCode")); n != 0 {
+		parts = append(parts, fmt.Sprintf("exited with code %d", n))
+	}
+	if n, _ := audit.Number(c["restartCount"]); n > 0 {
+		text := "restarted " + count(int(n), "time")
+		if r := audit.Str(c, "lastState", "terminated", "reason"); r != "" {
+			code, _ := audit.Number(audit.Dig(c, "lastState", "terminated", "exitCode"))
+			text += fmt.Sprintf(", last exit code %d (%s)", code, r)
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // history says which tools changed the object, and what makes a change look

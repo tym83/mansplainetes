@@ -49,6 +49,9 @@ func (s Severity) Rank() int {
 	return 0
 }
 
+// RulePlaintextSecret is a credential written in a manifest.
+const RulePlaintextSecret = "plaintext-secret"
+
 // The rules both the webhook and the review use.
 const (
 	RuleSingleReplica = "single-replica"
@@ -78,18 +81,21 @@ func Basics(kind, name string, obj map[string]any) []Fact {
 	}
 	var out []Fact
 	if n, ok := Replicas(kind, obj); ok && n == 1 {
-		out = append(out, Fact{Rule: RuleSingleReplica, Severity: Low, Path: []any{"spec", "replicas"},
+		out = append(out, Fact{
+			Rule: RuleSingleReplica, Severity: Low, Path: []any{fieldSpec, "replicas"},
 			Message: fmt.Sprintf("%s/%s runs a single replica", strings.ToLower(kind), name),
 			Fix: "If it has to survive a node drain, run at least 2 replicas and add a PodDisruptionBudget. " +
 				"If the application cannot run as several copies, leave it at 1.",
 		})
 	}
-	longRunning := kind != "Job" && kind != "CronJob"
-	for i, c := range Maps(spec["containers"]) {
+	longRunning := kind != KindJob && kind != KindCronJob
+	for i, c := range Maps(spec[fieldContainers]) {
 		cname := Str(c, "name")
 		add := func(rule string, sev Severity, message, fix string, path ...any) {
-			out = append(out, Fact{Rule: rule, Severity: sev, Container: cname, Message: message, Fix: fix,
-				Path: append(join(at, "containers", i), path...)})
+			out = append(out, Fact{
+				Rule: rule, Severity: sev, Container: cname, Message: message, Fix: fix,
+				Path: append(join(at, fieldContainers, i), path...),
+			})
 		}
 		if tag := FloatingTag(Str(c, "image")); tag != "" {
 			add(RuleFloatingTag, Medium, fmt.Sprintf("container %q runs %s, %s", cname, Str(c, "image"), tag),
@@ -141,10 +147,10 @@ func MissingRequests(podSpec, container map[string]any) []string {
 // Deployment or a StatefulSet is worth a comment, so ok is false for
 // everything else.
 func Replicas(kind string, obj map[string]any) (n int64, ok bool) {
-	if kind != "Deployment" && kind != "StatefulSet" {
+	if kind != KindDeployment && kind != KindStatefulSet {
 		return 0, false
 	}
-	v := Dig(obj, "spec", "replicas")
+	v := Dig(obj, fieldSpec, "replicas")
 	if v == nil {
 		return 1, true
 	}
@@ -175,7 +181,7 @@ func PodSpec(kind string, obj map[string]any) (map[string]any, []any) {
 	if at == nil {
 		return nil, nil
 	}
-	at = join(at, "spec")
+	at = join(at, fieldSpec)
 	m, _ := Dig(obj, at...).(map[string]any)
 	return m, at
 }
@@ -185,12 +191,12 @@ func PodSpec(kind string, obj map[string]any) (map[string]any, []any) {
 // is nil for a kind that runs no pods.
 func templatePath(kind string) []any {
 	switch kind {
-	case "Pod":
+	case KindPod:
 		return []any{}
-	case "CronJob":
-		return []any{"spec", "jobTemplate", "spec", "template"}
-	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "ReplicationController":
-		return []any{"spec", "template"}
+	case KindCronJob:
+		return []any{fieldSpec, "jobTemplate", fieldSpec, fieldTemplate}
+	case KindDeployment, KindStatefulSet, KindDaemonSet, KindReplicaSet, KindJob, "ReplicationController":
+		return []any{fieldSpec, fieldTemplate}
 	}
 	return nil
 }

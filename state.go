@@ -19,6 +19,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -49,7 +50,7 @@ func updateState[T any](path string, change func(*T) bool) error {
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return fmt.Errorf("cannot create his directory: %w", err)
 	}
 	unlock, err := lockDir(dir, lockPatience)
 	if err != nil {
@@ -62,7 +63,7 @@ func updateState[T any](path string, change func(*T) bool) error {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot encode %s: %w", filepath.Base(path), err)
 	}
 	return writeFile(path, append(b, '\n'))
 }
@@ -71,21 +72,20 @@ func updateState[T any](path string, change func(*T) bool) error {
 func writeFile(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return fmt.Errorf("cannot create his directory: %w", err)
 	}
 	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot create a temporary file: %w", err)
 	}
 	_, werr := f.Write(b)
-	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(f.Name()) // best effort: only our own temp file
-		return err
+	err = errors.Join(werr, f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), path)
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		_ = os.Remove(f.Name())
-		return err
+	if err != nil {
+		_ = os.Remove(f.Name()) // best effort: only our own temp file
+		return fmt.Errorf("cannot write %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }

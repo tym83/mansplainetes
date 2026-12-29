@@ -19,6 +19,7 @@ package audit
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -60,13 +61,13 @@ func (s *Set) Review() []Finding {
 	if !s.Partial() {
 		for _, o := range s.Objects {
 			switch o.Kind {
-			case "Service":
+			case KindService:
 				r.service(o)
-			case "Ingress":
+			case KindIngress:
 				r.ingress(o)
-			case "HorizontalPodAutoscaler":
+			case KindHorizontalPodAutoscaler:
 				r.hpa(o)
-			case "PodDisruptionBudget":
+			case KindPodDisruptionBudget:
 				r.pdb(o)
 			}
 		}
@@ -83,8 +84,10 @@ type reviewer struct {
 }
 
 func (r *reviewer) report(o *Object, sev Severity, rule, message, fix string, path ...any) {
-	r.out = append(r.out, Finding{File: o.File, Line: o.Line(path...), Severity: sev, Rule: rule,
-		Object: o.Ref(), Message: message, Fix: fix})
+	r.out = append(r.out, Finding{
+		File: o.File, Line: o.Line(path...), Severity: sev, Rule: rule,
+		Object: o.Ref(), Message: message, Fix: fix,
+	})
 }
 
 // workload is an object that runs pods, with the labels its pods get.
@@ -100,12 +103,12 @@ type workload struct {
 func templateOf(o *Object) *workload {
 	at := templatePath(o.Kind)
 	if at == nil {
-		if Dig(o.Body, "spec", "template", "spec", "containers") == nil {
+		if Dig(o.Body, fieldSpec, fieldTemplate, fieldSpec, fieldContainers) == nil {
 			return nil
 		}
-		at = []any{"spec", "template"}
+		at = []any{fieldSpec, fieldTemplate}
 	}
-	w := &workload{Object: o, labels: Labels(Dig(o.Body, join(at, "metadata", "labels")...)), at: join(at, "spec")}
+	w := &workload{Object: o, labels: Labels(Dig(o.Body, join(at, "metadata", "labels")...)), at: join(at, fieldSpec)}
 	w.spec, _ = Dig(o.Body, w.at...).(map[string]any)
 	return w
 }
@@ -134,7 +137,7 @@ func (r *reviewer) basics(o *Object) {
 		case RuleSingleReplica:
 			// An autoscaler sets the number, and a budget means that
 			// somebody has thought about it.
-			if len(r.targeting(o, "HorizontalPodAutoscaler")) > 0 || len(r.targeting(o, "PodDisruptionBudget")) > 0 {
+			if len(r.targeting(o, KindHorizontalPodAutoscaler)) > 0 || len(r.targeting(o, KindPodDisruptionBudget)) > 0 {
 				continue
 			}
 		case RuleMemoryLimit, RuleRequests, "no-cpu-request", "no-memory-request":
@@ -142,7 +145,7 @@ func (r *reviewer) basics(o *Object) {
 				continue
 			}
 		case RuleReadiness:
-			if len(r.targeting(o, "Service")) > 0 {
+			if len(r.targeting(o, KindService)) > 0 {
 				sev = Medium
 			}
 		}
@@ -157,7 +160,7 @@ func (r *reviewer) limitRange(o *Object) bool {
 		if l.Kind != "LimitRange" || !sameNamespace(l, o) {
 			continue
 		}
-		for _, item := range Maps(Dig(l.Body, "spec", "limits")) {
+		for _, item := range Maps(Dig(l.Body, fieldSpec, "limits")) {
 			if Str(item, "type") == "Container" && (item["default"] != nil || item["defaultRequest"] != nil) {
 				return true
 			}
@@ -176,12 +179,12 @@ func (r *reviewer) targeting(o *Object, kind string) []*Object {
 		}
 		hit := false
 		switch kind {
-		case "HorizontalPodAutoscaler":
-			hit = Str(t.Body, "spec", "scaleTargetRef", "kind") == o.Kind && Str(t.Body, "spec", "scaleTargetRef", "name") == o.Name
-		case "PodDisruptionBudget":
-			hit = w != nil && Dig(t.Body, "spec", "selector") != nil && matches(Dig(t.Body, "spec", "selector"), w.labels)
-		case "Service":
-			sel := Labels(Dig(t.Body, "spec", "selector"))
+		case KindHorizontalPodAutoscaler:
+			hit = Str(t.Body, fieldSpec, "scaleTargetRef", "kind") == o.Kind && Str(t.Body, fieldSpec, "scaleTargetRef", "name") == o.Name
+		case KindPodDisruptionBudget:
+			hit = w != nil && Dig(t.Body, fieldSpec, "selector") != nil && matches(Dig(t.Body, fieldSpec, "selector"), w.labels)
+		case KindService:
+			sel := Labels(Dig(t.Body, fieldSpec, "selector"))
 			hit = w != nil && len(sel) > 0 && Subset(sel, w.labels)
 		}
 		if hit {
@@ -196,20 +199,42 @@ func (r *reviewer) security(o *Object) {
 	if w == nil || w.spec == nil {
 		return
 	}
-	for _, f := range []struct{ field, gives string }{
-		{"hostNetwork", "its pods share the node's network, including everything that listens on localhost"},
-		{"hostPID", "its pods see and can signal every process on the node"},
-		{"hostIPC", "its pods share memory segments with the node"},
+	r.hostNamespaces(w)
+	r.hostPaths(w)
+	if u, ok := Number(Dig(w.spec, "securityContext", "runAsUser")); ok && u == 0 {
+		r.report(o, Medium, "runs-as-root", "its pods run as root (runAsUser: 0)",
+			"Set runAsUser to a non-zero UID the image supports, and runAsNonRoot: true.", join(w.at, "securityContext", "runAsUser")...)
+	}
+	for i, c := range Maps(w.spec[fieldInitContainers]) {
+		at, name := join(w.at, fieldInitContainers, i), Str(c, "name")
+		if tag := FloatingTag(Str(c, "image")); tag != "" {
+			r.report(o, Medium, RuleFloatingTag, fmt.Sprintf("init container %q runs %s, %s", name, Str(c, "image"), tag),
+				"Pin a version tag or a digest, so that every node runs the same image and a rollback has something to go back to.", join(at, "image")...)
+		}
+		r.container(o, c, at, name)
+	}
+	for i, c := range Maps(w.spec[fieldContainers]) {
+		r.container(o, c, join(w.at, fieldContainers, i), Str(c, "name"))
+	}
+}
+
+func (r *reviewer) hostNamespaces(w *workload) {
+	for _, f := range []struct {
+		field, gives string
+		severity     Severity
+	}{
+		{"hostNetwork", "its pods share the node's network, including everything that listens on localhost", Medium},
+		{"hostPID", "its pods see and can signal every process on the node", High},
+		{"hostIPC", "its pods share memory segments with the node", High},
 	} {
 		if truthy(w.spec[f.field]) {
-			sev := High
-			if f.field == "hostNetwork" {
-				sev = Medium
-			}
-			r.report(o, sev, "host-namespace", fmt.Sprintf("%s is on: %s", f.field, f.gives),
+			r.report(w.Object, f.severity, "host-namespace", fmt.Sprintf("%s is on: %s", f.field, f.gives),
 				fmt.Sprintf("Remove %s unless this is a node agent that needs it.", f.field), join(w.at, f.field)...)
 		}
 	}
+}
+
+func (r *reviewer) hostPaths(w *workload) {
 	for i, v := range Maps(w.spec["volumes"]) {
 		if v["hostPath"] == nil {
 			continue
@@ -218,27 +243,9 @@ func (r *reviewer) security(o *Object) {
 		if readOnlyVolume(w.spec, Str(v, "name")) {
 			sev, how = Medium, "read-only"
 		}
-		r.report(o, sev, "host-path", fmt.Sprintf("volume %q mounts %s from the node %s", Str(v, "name"), Str(v, "hostPath", "path"), how),
+		r.report(w.Object, sev, "host-path", fmt.Sprintf("volume %q mounts %s from the node %s", Str(v, "name"), Str(v, "hostPath", "path"), how),
 			"Use a PersistentVolumeClaim or an emptyDir. If this is a node agent, mount the narrowest path it needs, read-only where possible.",
 			join(w.at, "volumes", i, "hostPath")...)
-	}
-	podUser, podUserSet := Number(Dig(w.spec, "securityContext", "runAsUser"))
-	if podUserSet && podUser == 0 {
-		r.report(o, Medium, "runs-as-root", "its pods run as root (runAsUser: 0)",
-			"Set runAsUser to a non-zero UID the image supports, and runAsNonRoot: true.", join(w.at, "securityContext", "runAsUser")...)
-	}
-	for _, list := range []string{"initContainers", "containers"} {
-		for i, c := range Maps(w.spec[list]) {
-			at := join(w.at, list, i)
-			name := Str(c, "name")
-			if list == "initContainers" {
-				if tag := FloatingTag(Str(c, "image")); tag != "" {
-					r.report(o, Medium, RuleFloatingTag, fmt.Sprintf("init container %q runs %s, %s", name, Str(c, "image"), tag),
-						"Pin a version tag or a digest, so that every node runs the same image and a rollback has something to go back to.", join(at, "image")...)
-				}
-			}
-			r.container(o, c, at, name)
-		}
 	}
 }
 
@@ -262,7 +269,7 @@ func (r *reviewer) container(o *Object, c map[string]any, at []any, name string)
 	for i, e := range Maps(c["env"]) {
 		if v := Str(e, "value"); secretName(Str(e, "name")) && v != "" && !strings.HasPrefix(v, "/") && !strings.Contains(v, "$(") {
 			// The value itself is never repeated, here or anywhere else.
-			r.report(o, High, "plaintext-secret", fmt.Sprintf("container %q has the value of %s written in the manifest", name, Str(e, "name")),
+			r.report(o, High, RulePlaintextSecret, fmt.Sprintf("container %q has the value of %s written in the manifest", name, Str(e, "name")),
 				"Move the value to a Secret and read it with valueFrom.secretKeyRef. If this file was ever shared, change the credential.", join(at, "env", i, "value")...)
 		}
 	}
@@ -279,20 +286,23 @@ func secretName(name string) bool {
 	return false
 }
 
+// allContainers are the init containers and the containers of a pod.
+func allContainers(spec map[string]any) []map[string]any {
+	return append(Maps(spec[fieldInitContainers]), Maps(spec[fieldContainers])...)
+}
+
 // readOnlyVolume: every container that mounts the volume mounts it read-only.
 func readOnlyVolume(spec map[string]any, volume string) bool {
 	mounted := false
-	for _, list := range []string{"initContainers", "containers"} {
-		for _, c := range Maps(spec[list]) {
-			for _, m := range Maps(c["volumeMounts"]) {
-				if Str(m, "name") != volume {
-					continue
-				}
-				if !truthy(m["readOnly"]) {
-					return false
-				}
-				mounted = true
+	for _, c := range allContainers(spec) {
+		for _, m := range Maps(c["volumeMounts"]) {
+			if Str(m, "name") != volume {
+				continue
 			}
+			if !truthy(m["readOnly"]) {
+				return false
+			}
+			mounted = true
 		}
 	}
 	return mounted
@@ -339,20 +349,20 @@ func (r *reviewer) duplicates() {
 // selector: a workload that does not select its own pods is rejected.
 func (r *reviewer) selector(w *workload) {
 	switch w.Kind {
-	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet":
+	case KindDeployment, KindStatefulSet, KindDaemonSet, KindReplicaSet:
 	default:
 		return
 	}
-	if sel := Dig(w.Body, "spec", "selector"); sel != nil && !matches(sel, w.labels) {
+	if sel := Dig(w.Body, fieldSpec, "selector"); sel != nil && !matches(sel, w.labels) {
 		r.report(w.Object, High, "selector-mismatch", "spec.selector does not match the labels of its own pod template",
-			"Make spec.selector.matchLabels a subset of spec.template.metadata.labels. The API server rejects the object otherwise.", "spec", "selector")
+			"Make spec.selector.matchLabels a subset of spec.template.metadata.labels. The API server rejects the object otherwise.", fieldSpec, "selector")
 	}
 }
 
 func (r *reviewer) service(o *Object) {
-	sel := Labels(Dig(o.Body, "spec", "selector"))
+	sel := Labels(Dig(o.Body, fieldSpec, "selector"))
 	near := r.neighbours(o)
-	if len(sel) == 0 || len(near) == 0 || Str(o.Body, "spec", "type") == "ExternalName" {
+	if len(sel) == 0 || len(near) == 0 || Str(o.Body, fieldSpec, "type") == "ExternalName" {
 		return // selects nothing on purpose, or there is nothing here to compare with
 	}
 	var hit []*workload
@@ -363,35 +373,38 @@ func (r *reviewer) service(o *Object) {
 	}
 	if len(hit) == 0 {
 		r.report(o, High, "service-no-target", fmt.Sprintf("its selector (%s) matches no pods defined in these files", selectorText(sel)),
-			"Make the selector match the labels in the workload's spec.template.metadata.labels. If the pods are defined elsewhere, check it there.", "spec", "selector")
+			"Make the selector match the labels in the workload's spec.template.metadata.labels. If the pods are defined elsewhere, check it there.", fieldSpec, "selector")
 		return
 	}
-	for i, p := range Maps(Dig(o.Body, "spec", "ports")) {
+	for i, p := range Maps(Dig(o.Body, fieldSpec, "ports")) {
 		name, ok := p["targetPort"].(string)
 		if _, err := strconv.Atoi(name); !ok || err == nil {
 			continue // a number needs no declared containerPort
 		}
-		found := false
-		for _, w := range hit {
-			for _, list := range []string{"initContainers", "containers"} {
-				for _, c := range Maps(w.spec[list]) {
-					for _, cp := range Maps(c["ports"]) {
-						found = found || Str(cp, "name") == name
-					}
-				}
-			}
-		}
-		if !found {
+		if !slices.ContainsFunc(hit, func(w *workload) bool { return w.namesPort(name) }) {
 			r.report(o, High, "service-port-missing", fmt.Sprintf("targetPort %q is not a named port of any pod it selects", name),
-				"Name the container's port the same, or use the port number as targetPort.", "spec", "ports", i, "targetPort")
+				"Name the container's port the same, or use the port number as targetPort.", fieldSpec, "ports", i, "targetPort")
 		}
 	}
+}
+
+// namesPort reports whether a container of the workload has a port with
+// this name.
+func (w *workload) namesPort(name string) bool {
+	for _, c := range allContainers(w.spec) {
+		for _, p := range Maps(c["ports"]) {
+			if Str(p, "name") == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *reviewer) ingress(o *Object) {
 	services := map[string]bool{}
 	for _, s := range r.set.Objects {
-		if s.Kind == "Service" && sameNamespace(s, o) {
+		if s.Kind == KindService && sameNamespace(s, o) {
 			services[s.Name] = true
 		}
 	}
@@ -404,16 +417,16 @@ func (r *reviewer) ingress(o *Object) {
 				"Correct the name, or make sure that the Service exists in the same namespace.", append(path, "service", "name")...)
 		}
 	}
-	check(Dig(o.Body, "spec", "defaultBackend"), "spec", "defaultBackend")
-	for i, rule := range Maps(Dig(o.Body, "spec", "rules")) {
+	check(Dig(o.Body, fieldSpec, "defaultBackend"), fieldSpec, "defaultBackend")
+	for i, rule := range Maps(Dig(o.Body, fieldSpec, "rules")) {
 		for j, p := range Maps(Dig(rule, "http", "paths")) {
-			check(p["backend"], "spec", "rules", i, "http", "paths", j, "backend")
+			check(p["backend"], fieldSpec, "rules", i, "http", "paths", j, "backend")
 		}
 	}
 }
 
 func (r *reviewer) hpa(o *Object) {
-	kind, name := Str(o.Body, "spec", "scaleTargetRef", "kind"), Str(o.Body, "spec", "scaleTargetRef", "name")
+	kind, name := Str(o.Body, fieldSpec, "scaleTargetRef", "kind"), Str(o.Body, fieldSpec, "scaleTargetRef", "name")
 	near := r.neighbours(o)
 	if name == "" || len(near) == 0 {
 		return
@@ -431,29 +444,35 @@ func (r *reviewer) hpa(o *Object) {
 			}
 		}
 		r.report(o, High, "hpa-no-target", fmt.Sprintf("scales %s/%s, which is not in these files", strings.ToLower(kind), name),
-			"Correct spec.scaleTargetRef. If the workload is defined elsewhere, check the name there.", "spec", "scaleTargetRef", "name")
+			"Correct spec.scaleTargetRef. If the workload is defined elsewhere, check the name there.", fieldSpec, "scaleTargetRef", "name")
 		return
 	}
-	if cpuUtilization(o) && !r.limitRange(target.Object) {
-		for i, c := range Maps(target.spec["containers"]) {
-			if missing := MissingRequests(target.spec, c); has(toAny(missing), "cpu") {
-				r.report(o, High, "hpa-no-cpu-request", fmt.Sprintf(
-					"scales on CPU utilization, but container %q of %s (%s:%d) has no cpu request, and utilization is a percentage of the request",
-					Str(c, "name"), target.Ref(), target.File, target.Line(join(target.at, "containers", i)...)),
-					"Set resources.requests.cpu on that container. Until then the autoscaler cannot compute the metric.", "spec")
-			}
-		}
-	}
-	if Dig(target.Body, "spec", "replicas") != nil {
+	r.hpaRequests(o, target)
+	if Dig(target.Body, fieldSpec, "replicas") != nil {
 		r.report(target.Object, Medium, "hpa-fights-replicas", fmt.Sprintf("sets spec.replicas, and %s scales it too", o.Ref()),
-			"Remove spec.replicas. Otherwise every apply that carries it resets the number the autoscaler has chosen.", "spec", "replicas")
+			"Remove spec.replicas. Otherwise every apply that carries it resets the number the autoscaler has chosen.", fieldSpec, "replicas")
+	}
+}
+
+// hpaRequests: CPU utilization cannot be computed without a CPU request.
+func (r *reviewer) hpaRequests(o *Object, target *workload) {
+	if !cpuUtilization(o) || r.limitRange(target.Object) {
+		return
+	}
+	for i, c := range Maps(target.spec[fieldContainers]) {
+		if slices.Contains(MissingRequests(target.spec, c), "cpu") {
+			r.report(o, High, "hpa-no-cpu-request", fmt.Sprintf(
+				"scales on CPU utilization, but container %q of %s (%s:%d) has no cpu request, and utilization is a percentage of the request",
+				Str(c, "name"), target.Ref(), target.File, target.Line(join(target.at, fieldContainers, i)...)),
+				"Set resources.requests.cpu on that container. Until then the autoscaler cannot compute the metric.", fieldSpec)
+		}
 	}
 }
 
 // cpuUtilization: the autoscaler compares CPU use with the request, which
 // is also its default when it names no metric.
 func cpuUtilization(o *Object) bool {
-	metrics := Maps(Dig(o.Body, "spec", "metrics"))
+	metrics := Maps(Dig(o.Body, fieldSpec, "metrics"))
 	if len(metrics) == 0 {
 		return true
 	}
@@ -467,7 +486,7 @@ func cpuUtilization(o *Object) bool {
 }
 
 func (r *reviewer) pdb(o *Object) {
-	sel := Dig(o.Body, "spec", "selector")
+	sel := Dig(o.Body, fieldSpec, "selector")
 	near := r.neighbours(o)
 	if sel == nil || len(near) == 0 {
 		return
@@ -480,14 +499,14 @@ func (r *reviewer) pdb(o *Object) {
 	}
 	if len(hit) == 0 {
 		r.report(o, Medium, "pdb-no-target", "its selector matches no pods defined in these files, so it protects nothing here",
-			"Make the selector match the labels in the workload's spec.template.metadata.labels.", "spec", "selector")
+			"Make the selector match the labels in the workload's spec.template.metadata.labels.", fieldSpec, "selector")
 		return
 	}
 	var total int64
 	for _, w := range hit {
 		n, ok := Replicas(w.Kind, w.Body)
-		for _, h := range r.targeting(w.Object, "HorizontalPodAutoscaler") {
-			n, ok = Number(Dig(h.Body, "spec", "maxReplicas"))
+		for _, h := range r.targeting(w.Object, KindHorizontalPodAutoscaler) {
+			n, ok = Number(Dig(h.Body, fieldSpec, "maxReplicas"))
 		}
 		if !ok {
 			return // a DaemonSet, a bare Pod: the number is not in the files
@@ -495,19 +514,19 @@ func (r *reviewer) pdb(o *Object) {
 		total += n
 	}
 	field, allowed := "", int64(1)
-	if v := Dig(o.Body, "spec", "maxUnavailable"); v != nil {
+	if v := Dig(o.Body, fieldSpec, "maxUnavailable"); v != nil {
 		if n, ok := scaled(v, total); ok {
 			field, allowed = "maxUnavailable", n
 		}
-	} else if v := Dig(o.Body, "spec", "minAvailable"); v != nil {
+	} else if v := Dig(o.Body, fieldSpec, "minAvailable"); v != nil {
 		if n, ok := scaled(v, total); ok {
 			field, allowed = "minAvailable", total-n
 		}
 	}
 	if field != "" && total > 0 && allowed <= 0 {
 		r.report(o, High, "pdb-blocks-drain", fmt.Sprintf("never allows an eviction: %s is %v and the pods it selects number %d at most",
-			field, Dig(o.Body, "spec", field), total),
-			"Use maxUnavailable: 1, or run more replicas than minAvailable. Until then kubectl drain cannot finish on a node with one of these pods.", "spec", field)
+			field, Dig(o.Body, fieldSpec, field), total),
+			"Use maxUnavailable: 1, or run more replicas than minAvailable. Until then kubectl drain cannot finish on a node with one of these pods.", fieldSpec, field)
 	}
 }
 
@@ -528,11 +547,11 @@ func scaled(v any, total int64) (int64, bool) {
 func (r *reviewer) budgets() {
 	for _, w := range r.workloads {
 		n, ok := Replicas(w.Kind, w.Body)
-		if !ok || n < 2 || len(r.targeting(w.Object, "PodDisruptionBudget")) > 0 {
+		if !ok || n < 2 || len(r.targeting(w.Object, KindPodDisruptionBudget)) > 0 {
 			continue
 		}
 		r.report(w.Object, Low, "no-disruption-budget", fmt.Sprintf("runs %d replicas, and no PodDisruptionBudget in these files covers them", n),
-			"Add a PodDisruptionBudget with maxUnavailable: 1, so that draining several nodes does not evict all of them at once.", "spec", "replicas")
+			"Add a PodDisruptionBudget with maxUnavailable: 1, so that draining several nodes does not evict all of them at once.", fieldSpec, "replicas")
 	}
 }
 
@@ -602,14 +621,6 @@ func has(list any, want string) bool {
 		}
 	}
 	return false
-}
-
-func toAny(l []string) []any {
-	out := make([]any, len(l))
-	for i, s := range l {
-		out[i] = s
-	}
-	return out
 }
 
 // truthy accepts the YAML 1.1 spellings kubectl reads as true.
