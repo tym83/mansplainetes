@@ -15,7 +15,7 @@
 body { margin: 0 auto; max-width: 92rem; padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 3rem; background: var(--page); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
 h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
 h2 { margin: 0 0 .5rem; font-size: 1.25rem; line-height: 1.3; outline-offset: .3rem; }
-header p { margin: .4rem 0; max-width: 44rem; color: var(--soft); }
+header p { margin: .4rem 0; max-width: 62rem; color: var(--soft); }
 a { color: var(--accent); }
 #links a { margin-right: 1rem; }
 #exercises { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 1.25rem 0 1.5rem; padding: .75rem 0; border-block: 1px solid var(--line); list-style: none; }
@@ -37,9 +37,9 @@ button:disabled { opacity: .55; cursor: progress; }
 #files { margin-bottom: 1rem; }
 #files[hidden] { display: none; }
 select { min-height: 2.25rem; max-width: 100%; font: inherit; }
-textarea { display: block; width: 100%; height: 18rem; margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .35rem; background: light-dark(#fff, #1e1d25); color: inherit; font: .875rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; resize: vertical; tab-size: 2; }
+textarea { display: block; width: 100%; height: 14rem; margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .35rem; background: light-dark(#fff, #1e1d25); color: inherit; font: .875rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; resize: vertical; tab-size: 2; }
 #terminal { border-radius: .35rem; background: var(--screen); color: var(--text); font: .875rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-#screen { height: 26rem; padding: .75rem .75rem 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#screen { height: 22rem; padding: .75rem .75rem 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #screen .typed { color: #fff; font-weight: 600; }
 #screen .voice { color: var(--voice); font-style: italic; }
 #screen .dim { color: #a9a7b6; }
