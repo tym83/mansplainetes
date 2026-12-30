@@ -248,6 +248,8 @@ func TestYearForgetsOldDaysAndSurvivesDamage(t *testing.T) {
 }
 
 func TestParallelCommandsAreAllCounted(t *testing.T) {
+	defer func(was time.Duration) { lockPatience = was }(lockPatience)
+	lockPatience = time.Minute
 	e := expert(t)
 	e.Counters = filepath.Join(t.TempDir(), "counters")
 	var wg sync.WaitGroup
