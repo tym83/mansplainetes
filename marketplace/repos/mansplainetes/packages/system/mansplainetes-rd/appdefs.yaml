@@ -1,0 +1,55 @@
+# What the catalog shows about the applications. The schemas are not here:
+# gen-appdefs.py takes them from the values.schema.json of the charts.
+packageSource: mansplainetes.apps
+variant: default
+artifactNamespace: cozy-system
+
+apps:
+  - component: mansplainetes
+    kind: Mansplainetes
+    plural: mansplainetes
+    singular: mansplainetes
+    dashboard:
+      singular: Mansplainetes
+      plural: Mansplainetes
+      category: Satire
+      description: Explains your own changes to you, in admission warnings, and never denies one
+      tags: [satire, kubernetes, admission-webhook]
+      keysOrder: [["apiVersion"], ["kind"], ["metadata"], ["metadata", "name"], ["spec", "cluster"], ["spec", "silent"], ["spec", "serviceAccounts"], ["spec", "quietFor"], ["spec", "timeoutSeconds"]]
+
+  - component: mansplainetes-handbook
+    kind: MansplainetesHandbook
+    plural: mansplainetes-handbooks
+    singular: mansplainetes-handbook
+    dashboard:
+      singular: Mansplainetes Handbook
+      plural: Mansplainetes Handbooks
+      category: Satire
+      description: Documentation of Mansplainetes, served next to it
+      tags: [satire, documentation]
+      keysOrder: [["apiVersion"], ["kind"], ["metadata"], ["metadata", "name"], ["spec", "host"], ["spec", "tls"], ["spec", "labURL"]]
+
+  - component: mansplainetes-lab
+    kind: MansplainetesLab
+    plural: mansplainetes-labs
+    singular: mansplainetes-lab
+    dashboard:
+      singular: Mansplainetes Lab
+      plural: Mansplainetes Labs
+      category: Satire
+      description: Six exercises with mansplainctl in the browser, on a simulated cluster
+      tags: [satire, education, kubernetes, lab]
+      keysOrder: [["apiVersion"], ["kind"], ["metadata"], ["metadata", "name"], ["spec", "host"], ["spec", "tls"], ["spec", "replicas"]]
+
+  - component: mansplainetes-workbench
+    kind: MansplainetesWorkbench
+    plural: mansplainetes-workbenches
+    singular: mansplainetes-workbench
+    dashboard:
+      singular: Mansplainetes Workbench
+      plural: Mansplainetes Workbenches
+      category: Satire
+      description: The webhook, the handbook and the lab as one application
+      tags: [satire, environment, meta, education]
+      weight: 10
+      keysOrder: [["apiVersion"], ["kind"], ["metadata"], ["metadata", "name"], ["spec", "cluster"], ["spec", "lab"], ["spec", "handbook"], ["spec", "labHost"], ["spec", "handbookHost"]]

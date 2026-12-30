@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mansplainetes
+description: Admission webhook that explains your changes to you, in a tenant Kubernetes cluster
+icon: /logos/mansplainetes.svg
+type: application
+version: 0.0.0 # stage.sh sets it to the version of the catalog
