@@ -86,11 +86,11 @@ Each check has to print `OK`. Then `cozypkg --version` prints
 Do this once for the whole platform, with the kubeconfig of its administrator:
 
 ```bash
-cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
+cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.2
 ```
 
 ```text
-Tapped oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
+Tapped oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.2
   OCIRepository/tap-mansplainetes-catalog
   PackageSource/mansplainetes.apps
 Tapping installs nothing. Install an app with:
@@ -151,7 +151,7 @@ built it, and [cosign](https://docs.sigstore.dev/cosign/system_config/installati
 verifies that before you connect it:
 
 ```bash
-cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.1 \
+cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.2 \
   --certificate-identity https://github.com/tym83/mansplainetes/.github/workflows/publish.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -243,7 +243,7 @@ kubectl -n cozy-system get ocirepository tap-mansplainetes-catalog \
 ```
 
 ```text
-v0.4.1
+v0.4.2
 sha256:8e21ef299f0cb4c220bb01ef8518105dab6027d3fa3fa2646ed66a0517005ff1
 ```
 
@@ -284,7 +284,7 @@ below ran on Kubernetes 1.38 in [kind](https://kind.sigs.k8s.io/).
 ### Install the webhook
 
 ```bash
-helm install mansplainetes oci://ghcr.io/tym83/charts/mansplainetes --version 0.4.1 \
+helm install mansplainetes oci://ghcr.io/tym83/charts/mansplainetes --version 0.4.2 \
   --namespace mansplainetes --create-namespace --wait
 ```
 
@@ -315,9 +315,9 @@ Afterwards, `kubectl delete namespace shop` removes the example.
 ### Install the handbook and the lab
 
 ```bash
-helm install handbook oci://ghcr.io/tym83/charts/mansplainetes-handbook --version 0.4.1 \
+helm install handbook oci://ghcr.io/tym83/charts/mansplainetes-handbook --version 0.4.2 \
   --namespace mansplainetes-docs --create-namespace --wait
-helm install lab oci://ghcr.io/tym83/charts/mansplainetes-lab --version 0.4.1 \
+helm install lab oci://ghcr.io/tym83/charts/mansplainetes-lab --version 0.4.2 \
   --namespace mansplainetes-docs --wait
 kubectl -n mansplainetes-docs port-forward service/lab 8080:80
 ```
@@ -348,7 +348,7 @@ If you use [krew](https://krew.sigs.k8s.io/), the plugin manager of kubectl, it
 picks the right archive and verifies its checksum:
 
 ```bash
-kubectl krew install --manifest-url=https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain.yaml
+kubectl krew install --manifest-url=https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain.yaml
 kubectl mansplain version --client
 ```
 
@@ -362,10 +362,10 @@ and `ARCH` to `amd64` or `arm64`:
 ```bash
 OS=linux ARCH=amd64
 cd "$(mktemp -d)"
-curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain-v0.4.1-$OS-$ARCH.tar.gz
-curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain.yaml
-grep -A1 "mansplain-v0.4.1-$OS-$ARCH.tar.gz" mansplain.yaml
-sha256sum mansplain-v0.4.1-$OS-$ARCH.tar.gz   # on macOS: shasum -a 256
+curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain-v0.4.2-$OS-$ARCH.tar.gz
+curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain.yaml
+grep -A1 "mansplain-v0.4.2-$OS-$ARCH.tar.gz" mansplain.yaml
+sha256sum mansplain-v0.4.2-$OS-$ARCH.tar.gz   # on macOS: shasum -a 256
 ```
 
 The checksums are in the manifest for krew. Compare the two values that the last
@@ -373,7 +373,7 @@ commands print, and if they are the same, unpack the program:
 
 ```bash
 mkdir -p ~/.local/bin
-tar -xzf mansplain-v0.4.1-$OS-$ARCH.tar.gz
+tar -xzf mansplain-v0.4.2-$OS-$ARCH.tar.gz
 install kubectl-mansplain ~/.local/bin/mansplainctl
 cd - && export PATH="$HOME/.local/bin:$PATH"
 mansplainctl version --client

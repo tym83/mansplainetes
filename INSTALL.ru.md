@@ -68,11 +68,11 @@ cd - && export PATH="$HOME/.local/bin:$PATH"
 Это делают один раз для всей платформы, с kubeconfig её администратора:
 
 ```bash
-cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
+cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.2
 ```
 
 ```text
-Tapped oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
+Tapped oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.2
   OCIRepository/tap-mansplainetes-catalog
   PackageSource/mansplainetes.apps
 Tapping installs nothing. Install an app with:
@@ -122,7 +122,7 @@ Enter здесь означает согласие. На платформе бе
 Команда `tap` не проверяет подписи. Каталог подписан тем процессом GitHub Actions, который его собрал, и до подключения подпись можно проверить программой [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```bash
-cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.1 \
+cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.2 \
   --certificate-identity https://github.com/tym83/mansplainetes/.github/workflows/publish.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -204,7 +204,7 @@ kubectl -n cozy-system get ocirepository tap-mansplainetes-catalog \
 ```
 
 ```text
-v0.4.1
+v0.4.2
 sha256:8e21ef299f0cb4c220bb01ef8518105dab6027d3fa3fa2646ed66a0517005ff1
 ```
 
@@ -236,7 +236,7 @@ cozypkg untap mansplainetes.apps
 ### Установить вебхук
 
 ```bash
-helm install mansplainetes oci://ghcr.io/tym83/charts/mansplainetes --version 0.4.1 \
+helm install mansplainetes oci://ghcr.io/tym83/charts/mansplainetes --version 0.4.2 \
   --namespace mansplainetes --create-namespace --wait
 ```
 
@@ -265,9 +265,9 @@ deployment.apps/web created
 ### Установить документацию и упражнения
 
 ```bash
-helm install handbook oci://ghcr.io/tym83/charts/mansplainetes-handbook --version 0.4.1 \
+helm install handbook oci://ghcr.io/tym83/charts/mansplainetes-handbook --version 0.4.2 \
   --namespace mansplainetes-docs --create-namespace --wait
-helm install lab oci://ghcr.io/tym83/charts/mansplainetes-lab --version 0.4.1 \
+helm install lab oci://ghcr.io/tym83/charts/mansplainetes-lab --version 0.4.2 \
   --namespace mansplainetes-docs --wait
 kubectl -n mansplainetes-docs port-forward service/lab 8080:80
 ```
@@ -293,7 +293,7 @@ kubectl delete namespace mansplainetes mansplainetes-docs
 Если вы пользуетесь [krew](https://krew.sigs.k8s.io/), менеджером плагинов для kubectl, он сам выберет нужный архив и проверит его контрольную сумму:
 
 ```bash
-kubectl krew install --manifest-url=https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain.yaml
+kubectl krew install --manifest-url=https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain.yaml
 kubectl mansplain version --client
 ```
 
@@ -306,17 +306,17 @@ kubectl mansplain version --client
 ```bash
 OS=linux ARCH=amd64
 cd "$(mktemp -d)"
-curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain-v0.4.1-$OS-$ARCH.tar.gz
-curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.1/mansplain.yaml
-grep -A1 "mansplain-v0.4.1-$OS-$ARCH.tar.gz" mansplain.yaml
-sha256sum mansplain-v0.4.1-$OS-$ARCH.tar.gz   # on macOS: shasum -a 256
+curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain-v0.4.2-$OS-$ARCH.tar.gz
+curl -fsSLO https://github.com/tym83/mansplainetes/releases/download/v0.4.2/mansplain.yaml
+grep -A1 "mansplain-v0.4.2-$OS-$ARCH.tar.gz" mansplain.yaml
+sha256sum mansplain-v0.4.2-$OS-$ARCH.tar.gz   # on macOS: shasum -a 256
 ```
 
 Контрольные суммы записаны в манифесте для krew. Сравните два значения, которые вывели последние команды, и, если они совпадают, распакуйте программу:
 
 ```bash
 mkdir -p ~/.local/bin
-tar -xzf mansplain-v0.4.1-$OS-$ARCH.tar.gz
+tar -xzf mansplain-v0.4.2-$OS-$ARCH.tar.gz
 install kubectl-mansplain ~/.local/bin/mansplainctl
 cd - && export PATH="$HOME/.local/bin:$PATH"
 mansplainctl version --client
