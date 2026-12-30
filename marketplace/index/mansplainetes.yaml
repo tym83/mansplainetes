@@ -2,7 +2,7 @@
 # others, so what kind of entry it is, is said with tags.
 name: mansplainetes
 ociRef: oci://ghcr.io/tym83/mansplainetes/catalog
-version: v0.4.1
+version: v0.4.2
 description: Webhook that explains your changes to you, with a handbook and browser labs
 homepage: https://github.com/tym83/mansplainetes
 maintainer: tym83

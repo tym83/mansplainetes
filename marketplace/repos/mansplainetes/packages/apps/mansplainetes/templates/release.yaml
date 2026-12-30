@@ -30,8 +30,8 @@ spec:
       key: super-admin.svc
   chartRef:
     kind: ExternalArtifact
-    name: {{ .Values.artifactPrefix }}-mansplainetes-webhook
-    namespace: {{ .Values.artifactNamespace }}
+    name: {{ printf "%s-mansplainetes-webhook" .Values.artifactPrefix | quote }}
+    namespace: {{ .Values.artifactNamespace | quote }}
   install:
     createNamespace: true
     remediation:
