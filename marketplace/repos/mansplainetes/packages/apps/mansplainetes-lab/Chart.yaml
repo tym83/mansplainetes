@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mansplainetes-lab
+description: Browser exercises with mansplainctl on a simulated cluster
+icon: /logos/mansplainetes-lab.svg
+type: application
+version: 0.0.0 # stage.sh sets it to the version of the catalog

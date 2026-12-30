@@ -1,0 +1,22 @@
+## @param {string} cluster - Name of the tenant Kubernetes cluster in this
+## namespace, as it is called in the dashboard. Required.
+cluster: ""
+
+## @param {bool} silent=false - Silence him without uninstalling him.
+silent: false
+
+## @param {bool} serviceAccounts=false - Talk to service accounts too (Argo CD, Flux).
+serviceAccounts: false
+
+## @param {string} quietFor=10m - How long he keeps quiet about the same object to the same person.
+quietFor: 10m
+
+## @param {int} timeoutSeconds=2 - How long the API server waits for him, at
+## most, before it goes on without his comment.
+timeoutSeconds: 2
+
+## @param {string} artifactPrefix - Start of the names of this catalog's artifacts.
+artifactPrefix: mansplainetes-apps-default
+
+## @param {string} artifactNamespace=cozy-system - Namespace of the artifacts.
+artifactNamespace: cozy-system

@@ -5,3 +5,8 @@ _output/
 /mansplainctl
 /kubectl-mansplain
 /mansplainetes-webhook
+# the lab and the catalog
+node_modules/
+/lab/test/test-results/
+/_site/
+__pycache__/

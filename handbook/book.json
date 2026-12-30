@@ -1,0 +1,14 @@
+{
+  "title": "Mansplainetes",
+  "repository": "https://github.com/tym83/mansplainetes",
+  "chapters": [
+    {"slug": "index", "title": "Meet him", "source": "README.md", "sections": ["", "What he does", "See also"]},
+    {"slug": "install", "title": "Install", "source": "README.md", "sections": ["Install", "It never breaks anything"]},
+    {"slug": "commands", "title": "His own commands", "source": "README.md", "sections": ["His own commands"]},
+    {"slug": "reporting", "title": "Reporting him", "source": "README.md", "sections": ["Reporting him", "Settings", "What he keeps"]},
+    {"slug": "server", "title": "Server mode", "source": "README.md", "sections": ["Server mode", "On a booting node"]},
+    {"slug": "chart", "title": "The webhook chart", "source": "charts/mansplainetes/README.md"},
+    {"slug": "cozystack", "title": "In Cozystack", "source": "marketplace/README.md"}
+  ],
+  "leftOut": ["README.md#License", "README.md#Install in Cozystack"]
+}

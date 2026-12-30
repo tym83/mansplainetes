@@ -340,6 +340,35 @@ object is mansplained to the same person at most once in 10 minutes. The
 webhook has `failurePolicy: Ignore` and no access to the API server. Details
 are in the [chart README](charts/mansplainetes/README.md).
 
+## Install in Cozystack
+
+[Cozystack](https://cozystack.io) can install the webhook into the Kubernetes
+clusters of its tenants, together with the handbook and a lab with six
+exercises. An administrator connects the catalog once, starting with v0.4.0:
+
+```bash
+cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.0
+cozypkg add mansplainetes.apps
+```
+
+A tenant then orders `Mansplainetes` in the dashboard and names one of its
+clusters. In that cluster:
+
+```text
+$ kubectl label namespace catalog-shop mansplainetes.dev/mode=on
+namespace/catalog-shop labeled
+$ kubectl -n catalog-shop create deployment web --image=nginx
+Warning: Not to mansplain, but you're creating deployment/web in catalog-shop. Creating is when there wasn't one, and then there is.
+Warning: PMS: Probably My Setup. deployment/web runs a single replica. I call that focus.
+...
+deployment.apps/web created
+```
+
+The [catalog README](marketplace/README.md) has the settings and what happens
+when the webhook breaks. The lab is also
+[on GitHub Pages](https://tym83.github.io/mansplainetes/lab/): it runs
+`mansplainctl` in your browser on a simulated cluster.
+
 ## On a booting node
 
 [kuberoot](https://github.com/kuberoot-dev/kuberoot) builds Kubernetes

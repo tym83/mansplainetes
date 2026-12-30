@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "mansplainetes",
+  "$comment": "The root is not closed: Cozystack adds _cluster and _namespace to the values of every application, and Helm would reject them.",
+  "type": "object",
+  "required": [
+    "cluster"
+  ],
+  "properties": {
+    "cluster": {
+      "type": "string",
+      "description": "Name of the tenant Kubernetes cluster in this namespace, as it is called in the dashboard.",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 40
+    },
+    "silent": {
+      "type": "boolean",
+      "description": "Silence him without uninstalling him.",
+      "default": false
+    },
+    "serviceAccounts": {
+      "type": "boolean",
+      "description": "Talk to service accounts too (Argo CD, Flux).",
+      "default": false
+    },
+    "quietFor": {
+      "type": "string",
+      "description": "How long he keeps quiet about the same object to the same person.",
+      "pattern": "^([0-9]+(s|m|h))+$",
+      "default": "10m"
+    },
+    "timeoutSeconds": {
+      "type": "integer",
+      "description": "How long the API server waits for him, at most, before it goes on without his comment.",
+      "minimum": 1,
+      "maximum": 5,
+      "default": 2
+    },
+    "artifactPrefix": {
+      "type": "string",
+      "description": "Start of the names of this catalog's artifacts.",
+      "minLength": 1,
+      "default": "mansplainetes-apps-default"
+    },
+    "artifactNamespace": {
+      "type": "string",
+      "description": "Namespace of the artifacts.",
+      "minLength": 1,
+      "default": "cozy-system"
+    }
+  }
+}

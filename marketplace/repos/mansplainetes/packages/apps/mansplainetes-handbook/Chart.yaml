@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mansplainetes-handbook
+description: Documentation of Mansplainetes, served next to it
+icon: /logos/mansplainetes-handbook.svg
+type: application
+version: 0.0.0 # stage.sh sets it to the version of the catalog

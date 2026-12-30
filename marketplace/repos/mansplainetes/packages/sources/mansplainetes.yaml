@@ -1,0 +1,42 @@
+# The catalog of Mansplainetes. The unit of installation is this repository:
+# one OCI artifact, whose tag is its version.
+#
+# There is one variant. An artifact is called <source>-<variant>-<component>,
+# and the references in the ApplicationDefinitions and in the workbench are
+# made of these names.
+apiVersion: cozystack.io/v1alpha1
+kind: PackageSource
+metadata:
+  name: mansplainetes.apps
+spec:
+  sourceRef:
+    kind: OCIRepository
+    name: mansplainetes
+    namespace: cozy-system
+    path: /
+  variants:
+    - name: default
+      dependsOn:
+        # Has the CRD of the ApplicationDefinitions in mansplainetes-rd.
+        - cozystack.cozystack-engine
+      components:
+        # Without an install block a component is published and not installed:
+        # tenants order the applications from the catalog.
+        - name: mansplainetes
+          path: apps/mansplainetes
+        - name: mansplainetes-handbook
+          path: apps/mansplainetes-handbook
+        - name: mansplainetes-lab
+          path: apps/mansplainetes-lab
+        - name: mansplainetes-workbench
+          path: apps/mansplainetes-workbench
+        # The chart that the mansplainetes application installs into a tenant
+        # Kubernetes cluster: charts/mansplainetes of the repository.
+        - name: mansplainetes-webhook
+          path: system/mansplainetes-webhook
+        # The catalog entries themselves are installed once.
+        - name: mansplainetes-rd
+          path: system/mansplainetes-rd
+          install:
+            namespace: cozy-system
+            releaseName: mansplainetes-rd

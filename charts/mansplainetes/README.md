@@ -58,7 +58,7 @@ Nothing happens until a namespace is labelled.
 | `rules` | pods, services, workloads, their `scale` | What he comments on. |
 | `quietFor` | `10m` | Rate limit per person and object. |
 | `serviceAccounts` | `false` | Talk to service accounts too. |
-| `off` | `false` | Silence him without uninstalling. |
+| `off` | `false` | Silence him without uninstalling. In a values file the key needs quotes, `"off": true`. |
 | `certManager.enabled` | `false` | Use cert-manager for TLS; otherwise the chart generates a CA once and keeps it. |
 | `image.repository` / `.tag` | `ghcr.io/tym83/mansplainetes-webhook` / appVersion | Image. |
 
