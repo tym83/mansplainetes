@@ -31,6 +31,7 @@ name=$(basename "$root"/marketplace/repos/*)
 site=${SITE:-$root/_site}
 nginx=$(sed -n 's/^image: //p' "$root/marketplace/repos/$name/packages/apps/$name-handbook/values.yaml")
 label="catalog.sandbox/of=$name"
+small=resources.limits.cpu=50m # the quota of the tenant is shared
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -150,7 +151,7 @@ faults() {
 handbook() {
   step "the handbook"
   stage
-  h upgrade --install "$name-handbook-demo" "$work/staged/packages/apps/$name-handbook" --wait --timeout 3m > /dev/null
+  h upgrade --install "$name-handbook-demo" "$work/staged/packages/apps/$name-handbook" --set "$small" --wait --timeout 3m > /dev/null
   shows "$name-handbook-demo" /handbook/ '<nav class="chapters"' || die "the handbook has no chapters"
   local pages
   pages=$(fetch "$name-handbook-demo" /handbook/ | grep -o 'href="[a-z-]*\.html"' | sort -u | sed 's/href="\(.*\)"/\1/')
@@ -178,7 +179,7 @@ lab_files() {
   k patch deployment "$1" --type=strategic -p "$(cat <<JSON
 {"spec": {"template": {"spec": {
   "initContainers": [{"name": "files", "image": "$nginx", "command": ["sh", "-c", "cat /parts/* | tar -xzf - -C /site && gunzip -k /site/lab/tool.wasm.gz"],
-    "resources": {"requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"cpu": "100m", "memory": "64Mi"}},
+    "resources": {"requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"cpu": "50m", "memory": "64Mi"}},
     "securityContext": {"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"]}},
     "volumeMounts": [{"name": "parts", "mountPath": "/parts"}, {"name": "site", "mountPath": "/site"}]}],
   "containers": [{"name": "web", "image": "$nginx", "volumeMounts": [{"name": "site", "mountPath": "/site", "readOnly": true}]}],
@@ -192,7 +193,7 @@ JSON
 lab() {
   step "the lab"
   stage
-  h upgrade --install "$name-lab-demo" "$work/staged/packages/apps/$name-lab" --set "image=$nginx" > /dev/null
+  h upgrade --install "$name-lab-demo" "$work/staged/packages/apps/$name-lab" --set "image=$nginx,$small" > /dev/null
   lab_files "$name-lab-demo"
   shows "$name-lab-demo" /lab/ '<ol id="exercises">' || die "the lab has no exercises"
   fetch "$name-lab-demo" /lab/tool.wasm > "$work/tool.wasm"

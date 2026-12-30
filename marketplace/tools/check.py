@@ -258,7 +258,7 @@ CHECKS: dict[Callable, list[tuple[str, Callable[[pathlib.Path], object]]]] = {
     schemas: [
         ("a value that is not in the schema", sub(lambda t: app(t) / "values.yaml", "silent: false", "silent: false\nextra: 1")),
         ("a closed root", sub(lambda t: app(t, "-lab") / "values.schema.json", '"$comment"', '"additionalProperties": false, "$comment"')),
-        ("another default", sub(lambda t: app(t) / "values.yaml", "timeoutSeconds: 2", "timeoutSeconds: 3")),
+        ("another default", sub(lambda t: app(t) / "values.yaml", "serviceAccounts: false", "serviceAccounts: true")),
     ],
     same_webhook: [
         ("a staged webhook edited by hand", sub(WEBHOOK, "sideEffects: None", "sideEffects: Some")),
