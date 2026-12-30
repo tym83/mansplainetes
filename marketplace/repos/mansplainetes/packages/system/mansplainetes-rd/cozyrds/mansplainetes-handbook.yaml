@@ -21,7 +21,7 @@ spec:
   dashboard:
     singular: Mansplainetes Handbook
     plural: Mansplainetes Handbooks
-    category: Satire
+    category: Kubernetes Distributions
     description: Documentation of Mansplainetes, served next to it
     tags:
     - satire

@@ -22,7 +22,7 @@ spec:
   dashboard:
     singular: Mansplainetes
     plural: Mansplainetes
-    category: Satire
+    category: Kubernetes Distributions
     description: Explains your own changes to you, in admission warnings, and never denies one
     tags:
     - satire
