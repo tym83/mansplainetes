@@ -35,7 +35,8 @@ quietFor: 10m
 serviceAccounts: false
 
 # Silence him without uninstalling: every request is allowed, nothing said.
-off: false
+# Keep the quotes in a values file: YAML 1.1 reads a bare off as false.
+"off": false
 
 image:
   repository: ghcr.io/tym83/mansplainetes-webhook
