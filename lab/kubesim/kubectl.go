@@ -32,6 +32,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -80,8 +81,14 @@ func failf(format string, a ...any) error {
 	return &codeError{text: fmt.Sprintf(format, a...), code: 1}
 }
 
+// oneAtATime keeps commands that run in parallel from losing each other's
+// changes to a cluster.
+var oneAtATime sync.Mutex
+
 // Run runs one kubectl command and returns its exit code.
 func Run(o Options) int {
+	oneAtATime.Lock()
+	defer oneAtATime.Unlock()
 	k := &kubectl{Options: o}
 	err := k.run()
 	if err == nil {

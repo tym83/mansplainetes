@@ -40,7 +40,7 @@ function rich(target, text) {
 
 // --- the terminal ---
 
-const styles = { '3;36': 'voice', 3: 'voice', 2: 'dim', 7: 'marked' };
+const styles = { '3;36': 'voice', 35: 'voice', 3: 'voice', 2: 'dim', 7: 'marked' };
 
 // append shows output; the program's colors become classes.
 function append(text) {
