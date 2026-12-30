@@ -8,6 +8,9 @@ and the line after it admits that part is true.
 
 The joke is on him.
 
+To install him on your computer, in a cluster or in Cozystack, see
+[INSTALL.md](INSTALL.md).
+
 ```text
 $ mansplainctl get pods -n shop
 As a senior engineer, `get` is for getting things. You're getting pods. Think of pods as little boxes, but for the cloud.
@@ -233,6 +236,9 @@ argument. That shadows kubectl plugins with these names; reach them with
 
 ## Install
 
+[INSTALL.md](INSTALL.md) describes every way: `mansplainctl` on your computer, the
+webhook on any Kubernetes, and the applications in Cozystack. In short:
+
 As a kubectl plugin, with [krew](https://krew.sigs.k8s.io/):
 
 ```bash
@@ -348,8 +354,10 @@ exercises. An administrator connects the catalog once, starting with v0.4.0:
 
 ```bash
 cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
-cozypkg add mansplainetes.apps
 ```
+
+and creates a `Package`, as [INSTALL.md](INSTALL.md#connect-the-catalog-administrator)
+shows.
 
 A tenant then orders `Mansplainetes` in the dashboard and names one of its
 clusters. In that cluster:

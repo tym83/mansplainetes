@@ -4,6 +4,7 @@
   "chapters": [
     {"slug": "index", "title": "Meet him", "source": "README.md", "sections": ["", "What he does", "See also"]},
     {"slug": "install", "title": "Install", "source": "README.md", "sections": ["Install", "It never breaks anything"]},
+    {"slug": "everywhere", "title": "Install in a cluster or in Cozystack", "source": "INSTALL.md"},
     {"slug": "commands", "title": "His own commands", "source": "README.md", "sections": ["His own commands"]},
     {"slug": "reporting", "title": "Reporting him", "source": "README.md", "sections": ["Reporting him", "Settings", "What he keeps"]},
     {"slug": "server", "title": "Server mode", "source": "README.md", "sections": ["Server mode", "On a booting node"]},
