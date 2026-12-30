@@ -27,7 +27,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/tym83/mansplainetes/audit"
@@ -165,11 +164,8 @@ func (s *session) get(args []string, stderr io.Writer) (map[string]any, string, 
 		cmd.Stderr = io.MultiWriter(stderr, &tail)
 	}
 	err := runForwardingSignals(cmd)
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return nil, tail.String(), 128 + int(ws.Signal())
-		}
-		return nil, tail.String(), exit.ExitCode()
+	if code, _, exited := exitStatus(err); exited {
+		return nil, tail.String(), code
 	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil

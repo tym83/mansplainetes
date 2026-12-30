@@ -29,11 +29,9 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -180,7 +178,7 @@ func (s *session) passThrough(args []string) int {
 	}
 	err := runForwardingSignals(cmd)
 
-	var exit *exec.ExitError
+	code, signaled, exited := exitStatus(err)
 	switch {
 	case err == nil || errors.Is(err, exec.ErrWaitDelay):
 		if talk {
@@ -188,15 +186,12 @@ func (s *session) passThrough(args []string) int {
 			say(expert.AfterSuccess(args))
 		}
 		return 0
-	case errors.As(err, &exit):
-		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return 128 + int(ws.Signal())
-		}
-		if talk {
+	case exited:
+		if talk && !signaled {
 			expert.Count(args, tally{Failed: 1})
 			say(expert.AfterFailure(tail.String()))
 		}
-		return exit.ExitCode()
+		return code
 	default:
 		fmt.Fprintln(os.Stderr, err)
 		if talk {
@@ -232,32 +227,6 @@ func sameFile(a, b string) bool {
 	}
 	bi, err := os.Stat(b)
 	return err == nil && os.SameFile(ai, bi)
-}
-
-// runForwardingSignals runs cmd and passes SIGINT, SIGTERM and SIGHUP on to
-// it instead of dying first, so kubectl gets to clean up and its exit
-// status is what the caller sees.
-func runForwardingSignals(cmd *exec.Cmd) error {
-	sigs := make(chan os.Signal, 4)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(sigs)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case s := <-sigs:
-				_ = cmd.Process.Signal(s)
-			case <-done:
-				return
-			}
-		}
-	}()
-	err := cmd.Wait()
-	close(done)
-	return err
 }
 
 // tailBuffer keeps only the last tailSize bytes written to it.
