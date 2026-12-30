@@ -6,6 +6,7 @@ artifactNamespace: cozy-system
 
 apps:
   - component: mansplainetes
+    makesReleases: true
     kind: Mansplainetes
     plural: mansplainetes
     singular: mansplainetes
@@ -42,6 +43,7 @@ apps:
       keysOrder: [["apiVersion"], ["kind"], ["metadata"], ["metadata", "name"], ["spec", "host"], ["spec", "tls"], ["spec", "replicas"]]
 
   - component: mansplainetes-workbench
+    makesReleases: true
     kind: MansplainetesWorkbench
     plural: mansplainetes-workbenches
     singular: mansplainetes-workbench
