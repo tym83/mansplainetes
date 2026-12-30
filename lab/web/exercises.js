@@ -6,7 +6,7 @@ export const project = {
   tool: 'mansplainctl',
   plugin: 'mansplain',
   title: 'Mansplainetes lab',
-  lead: 'Six exercises with mansplainctl, a kubectl whose colleague explains your own commands to you. He is the joke. What his commands print about your YAML is true.',
+  lead: 'Six exercises with mansplainctl, a kubectl whose colleague explains your own commands to you. He is the joke; what his commands say about your YAML is true. They are the commands of the repository, compiled to WebAssembly. The kubectl and the clusters behind them are simulated in this page.',
   links: [['Handbook', '../handbook/'], ['Source', 'https://github.com/tym83/mansplainetes']],
   welcome: 'mansplainctl and kubectl work here. "help" lists the rest.',
   help: 'mansplainctl    kubectl, with him\nkubectl         kubectl, without him',
