@@ -16,7 +16,7 @@ A cluster administrator does this once. The catalog is an OCI artifact, and
 its tag is its version. The first release with a catalog is v0.4.0.
 
 ```bash
-cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.0
+cozypkg tap oci://ghcr.io/tym83/mansplainetes/catalog:v0.4.1
 cozypkg add mansplainetes.apps
 ```
 
@@ -24,7 +24,7 @@ cozypkg add mansplainetes.apps
 signed by the release workflow, without a key, so you can check them yourself:
 
 ```bash
-cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.0 \
+cosign verify ghcr.io/tym83/mansplainetes/catalog:v0.4.1 \
   --certificate-identity https://github.com/tym83/mansplainetes/.github/workflows/publish.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

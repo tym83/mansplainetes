@@ -18,6 +18,7 @@ spec:
       kind: ExternalArtifact
       name: mansplainetes-apps-default-mansplainetes-workbench
       namespace: cozy-system
+    waitStrategy: legacy
   dashboard:
     singular: Mansplainetes Workbench
     plural: Mansplainetes Workbenches
