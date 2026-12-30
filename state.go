@@ -27,7 +27,8 @@ import (
 
 // lockPatience is how long he waits for another mansplainctl that is
 // writing the same files. After that he forgets rather than hold you up.
-const lockPatience = 300 * time.Millisecond
+// Tests wait longer: a busy machine is not what they are about.
+var lockPatience = 300 * time.Millisecond
 
 // readState reads a JSON file of his. A missing or damaged file reads as
 // empty.
